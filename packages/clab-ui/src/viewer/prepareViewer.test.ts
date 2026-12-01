@@ -79,6 +79,13 @@ test("a lab whose name is not text still gets the state of its nodes", () => {
   assert.equal((snapshot.nodes[0].data as { state?: string }).state, "running");
 });
 
+test("a state that is not a list of named nodes fails with an actionable error", () => {
+  const yaml = "topology: {nodes: {a: {kind: linux}}}";
+  for (const runtime of [null, {}, { nodes: {} }, { nodes: [{ name: "a" }] }, { graphlive: [{ name: "clab-graphlive-a", state: "running" }] }]) {
+    assert.throws(() => prepareViewer(yaml, undefined, runtime as never), /The lab state must be/);
+  }
+});
+
 test("without a runtime the lab is not deployed and carries no state", () => {
   const { snapshot } = prepareViewer("name: docs\ntopology:\n  nodes: {a: {kind: linux}, b: {kind: linux}}\n  links:\n    - endpoints: [a:eth1, b:eth1]\n");
   assert.equal(snapshot.deploymentState, "undeployed");

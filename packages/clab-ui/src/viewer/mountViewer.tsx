@@ -42,7 +42,19 @@ async function applyAutoLayout(isCurrent: () => boolean): Promise<void> {
     if (!isCurrent()) return;
     const graph = useGraphStore.getState();
     const { nodes, edges } = await layout(graph.nodes, graph.edges);
-    if (isCurrent()) graph.setGraph(nodes, edges);
+    if (!isCurrent()) return;
+    // The lab state may have been replaced while the layout ran: keep the nodes and links that
+    // are on the canvas now, and take from the layout only what it decides.
+    const laidNodes = new Map(nodes.map(node => [node.id, node]));
+    const laidEdges = new Map(edges.map(edge => [edge.id, edge]));
+    graph.setNodes(current => current.map(node => {
+      const laid = laidNodes.get(node.id);
+      return laid === undefined ? node : { ...node, position: laid.position, data: { ...node.data, layer: laid.data.layer } };
+    }));
+    graph.setEdges(current => current.map(edge => {
+      const laid = laidEdges.get(edge.id);
+      return laid?.data === undefined ? edge : { ...edge, data: { ...edge.data, topologyType: laid.data.topologyType } };
+    }));
   } catch (error) {
     console.warn("[clab-viewer] The auto layout could not be loaded; using the force layout.", error);
   }

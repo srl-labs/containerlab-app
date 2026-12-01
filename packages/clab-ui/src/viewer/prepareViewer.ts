@@ -9,6 +9,7 @@ import { getLabName } from "../core/parsing/utils";
 import type { HostRuntimeContainer } from "../host/contracts";
 import { createRuntimeContainerDataProvider } from "../topology/runtime";
 import { parseViewerSource } from "./describeTopology";
+import { isViewerRuntime } from "./options";
 import type { ViewerRuntime } from "./publicTypes";
 import { buildEdgeAnnotationLookup, findEdgeAnnotationInLookup } from "../annotations/edgeAnnotations";
 import { DEFAULT_ENDPOINT_LABEL_OFFSET, parseEndpointLabelOffset } from "../annotations/endpointLabelOffset";
@@ -43,6 +44,9 @@ function runtimeContainers(runtime: ViewerRuntime, labName: string): HostRuntime
  * With a runtime the lab counts as deployed: nodes carry their state and links that of their ends.
  */
 export function prepareViewer(yaml: string, annotationsSource?: string, runtime?: ViewerRuntime) {
+  if (runtime !== undefined && !isViewerRuntime(runtime)) {
+    throw new Error("The lab state must be an object with a nodes list, each node with a name and a state");
+  }
   const { topology, description } = parseViewerSource(yaml);
   const value: unknown = annotationsSource !== undefined && annotationsSource.trim() !== "" ? JSON.parse(annotationsSource) : createNewLabAnnotations();
   if (!isAnnotations(value)) throw new Error("Topology annotations must be a JSON object with annotation arrays");

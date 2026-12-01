@@ -157,7 +157,7 @@ With a state the lab counts as deployed:
 - A link turns green when the interfaces at both of its ends are `up`, and red when one is not. Without the interfaces of both ends it keeps its color.
 - The footer counts the running nodes, and the inspector adds the state and the management address of the selected node.
 
-A source that answers `null`, or fails to answer, clears the state: the lab is shown as not deployed. That is also the answer to give for a lab that is not deployed.
+A source that answers `null`, fails to answer, or answers something else than this list clears the state: the lab is shown as not deployed, and the topology is drawn all the same. `null` is also the answer to give for a lab that is not deployed.
 
 To push the state instead, for example from a WebSocket, call `setRuntime` on the element once it is defined. Pass `null` for a lab that is not deployed.
 

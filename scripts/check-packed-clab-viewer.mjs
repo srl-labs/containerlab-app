@@ -87,7 +87,7 @@ try {
     document.getElementById("static")!.onclick = () => viewer.setRuntime();
     document.getElementById("auto")!.onclick = () => {
       viewer.unmount();
-      viewer = mountViewer(container, { ...input, viewerOptions: { ...options, layout: "auto" }, onReady: () => { document.body.dataset.layout = "auto"; } });
+      viewer = mountViewer(container, { ...input, runtime, viewerOptions: { ...options, layout: "auto" }, onReady: () => { document.body.dataset.layout = "auto"; } });
     };
     document.getElementById("annotations")!.onclick = () => {
       viewer.unmount();
@@ -121,8 +121,11 @@ try {
     <clab-topology id="first" title="First" view="split" theme="light" loading="eager"><pre>${yaml}</pre></clab-topology>
     <clab-topology id="second" title="Second" theme="dark" loading="eager"><pre>${yaml.replaceAll("client", "other")}</pre></clab-topology>
     <clab-topology id="live" title="Live" layout="auto" inspector loading="eager" runtime-src="./runtime.json" runtime-interval="1"><pre>${yaml}</pre></clab-topology>
+    <clab-topology id="unusable" title="Unusable state" loading="eager" runtime-src="./unusable.json" runtime-interval="1"><pre>${yaml}</pre></clab-topology>
     </body></html>`);
   fs.writeFileSync(path.join(publicRoot, "nested/runtime.json"), JSON.stringify(runtime));
+  // What "containerlab inspect" prints is not the state the viewer reads.
+  fs.writeFileSync(path.join(publicRoot, "nested/unusable.json"), JSON.stringify({ external: [{ name: "clab-external-client", state: "running" }] }));
   const mime = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
   server = createServer((request, response) => {
     try {
@@ -166,6 +169,8 @@ try {
   const columns = await page.locator(".react-flow__node-topology-node").evaluateAll(nodes => nodes.map(node => new DOMMatrix(getComputedStyle(node).transform).e));
   assert.equal(columns.length, 2);
   assert.equal(columns[0], columns[1], "the auto layout places a lab of two nodes in one column");
+  // A state given along with the topology is still there once the layout has placed the nodes.
+  await expect(page.locator('.react-flow__node[data-id="client"] .topology-node-runtime-badge')).toHaveClass(/state-stopped/);
 
   // Exercise lazy renderer chunks after an external bundler relocates the package.
   await page.getByRole("button", { name: "Annotations", exact: true }).click();
@@ -176,7 +181,8 @@ try {
   await expect(page.getByText("Packet walk", { exact: true })).toBeVisible();
 
   await page.goto(`${url}/nested/`);
-  for (const id of ["first", "second", "live"]) {
+  // A state source the viewer cannot use leaves the topology drawn, as not deployed.
+  for (const id of ["first", "second", "live", "unusable"]) {
     await expect(page.locator(`#${id}`)).toHaveAttribute("data-loaded", "true");
     await expect(page.frameLocator(`#${id} iframe`).locator(".react-flow__node-topology-node")).toHaveCount(2);
   }
@@ -192,6 +198,8 @@ try {
   await page.locator("#live select").selectOption("server");
   await expect(page.locator("#live .clab-node-detail")).toHaveText("linux · alpine:3.23 · running · 172.20.20.3");
   await expect(page.locator("#second")).not.toHaveAttribute("data-live");
+  await expect(page.locator("#unusable")).not.toHaveAttribute("data-live");
+  await expect(page.locator("#unusable .clab-counts")).toHaveText("2 nodes · 1 links");
   await page.evaluate(state => document.getElementById("second").setRuntime(state), { nodes: [{ name: "other", state: "running" }, { name: "server", state: "running" }] });
   await expect(page.locator("#second .clab-counts")).toHaveText("2 nodes · 1 links · 2 of 2 running");
   await page.evaluate(() => document.getElementById("second").setRuntime(null));

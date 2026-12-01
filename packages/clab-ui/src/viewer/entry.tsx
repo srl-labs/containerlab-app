@@ -29,7 +29,8 @@ interface RenderMessage {
   theme?: "light" | "dark";
   borderless?: boolean;
   options?: ViewerOptions;
-  runtime?: ViewerRuntime | null;
+  /** Checked apart from the rest: a state that cannot be used is left out, the topology is still drawn. */
+  runtime?: unknown;
 }
 
 interface ViewerWindow extends Window {
@@ -38,9 +39,16 @@ interface ViewerWindow extends Window {
   __CLAB_VIEWER_ALLOWED_ORIGINS__?: string[];
 }
 
-/** A lab that is not deployed has no runtime; a host may say so with null. */
-function isOptionalRuntime(value: unknown): value is ViewerRuntime | null | undefined {
-  return value === undefined || value === null || isViewerRuntime(value);
+/**
+ * The state of the deployed lab a host gave, or none. A lab that is not deployed has no state;
+ * a host may say so with null. The state often comes from a URL, so one that cannot be used is
+ * named in the console and left out instead of failing the topology.
+ */
+function usableRuntime(value: unknown): ViewerRuntime | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (isViewerRuntime(value)) return value;
+  console.warn("[clab-viewer] Ignoring a lab state that is not { nodes: [{ name, state, ... }] }.");
+  return undefined;
 }
 
 function isRenderMessage(data: unknown): data is RenderMessage {
@@ -52,8 +60,7 @@ function isRenderMessage(data: unknown): data is RenderMessage {
     ((data as { annotations?: unknown }).annotations === undefined || typeof (data as { annotations?: unknown }).annotations === "string") &&
     ((data as { theme?: unknown }).theme === undefined || ["light", "dark"].includes(String((data as { theme?: unknown }).theme))) &&
     ((data as { borderless?: unknown }).borderless === undefined || typeof (data as { borderless?: unknown }).borderless === "boolean") &&
-    isViewerOptions((data as { options?: unknown }).options) &&
-    isOptionalRuntime((data as { runtime?: unknown }).runtime)
+    isViewerOptions((data as { options?: unknown }).options)
   );
 }
 
@@ -122,11 +129,10 @@ function sendState(): void {
   send({ type: "clab-viewer:state", ...viewerNodeStates() });
 }
 
-/** Replaces the state of the deployed lab, or clears it; a state that does not validate is ignored. */
+/** Replaces the state of the deployed lab, or clears it when there is none that can be used. */
 function applyRuntime(runtime: unknown): void {
-  if (!isOptionalRuntime(runtime)) return;
   try {
-    setViewerRuntime(runtime ?? undefined);
+    setViewerRuntime(usableRuntime(runtime));
     sendState();
   } catch (error) {
     renderError(error);
@@ -150,7 +156,7 @@ function render(msg: Omit<RenderMessage, "type">): void {
       annotations: msg.annotations,
       theme: msg.theme,
       borderless: msg.borderless,
-      runtime: msg.runtime ?? undefined,
+      runtime: usableRuntime(msg.runtime),
       viewerOptions: {
         ...options,
         onNodeSelect: selectNode,
