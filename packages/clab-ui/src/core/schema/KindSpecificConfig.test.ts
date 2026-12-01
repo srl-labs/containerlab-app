@@ -31,7 +31,8 @@ test("kind-specific keys come from the bundled schema in schema order", () => {
     "copy-to-flash",
     "daemons",
     "kubeconfig",
-    "wait"
+    "wait",
+    "port-speeds"
   ]);
 });
 
