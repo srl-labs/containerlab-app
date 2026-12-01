@@ -44,6 +44,10 @@ class TopologyTests(unittest.TestCase):
         self.assertIn('link-style="curve"', html)
         self.assertIn('link-curvature="0.8"', html)
 
+    def test_layout_passes_through(self):
+        html = self.render('```clab layout="auto"\n' + SOURCE + '```')
+        self.assertIn('layout="auto"', html)
+
     def test_documented_fences_are_not_executed(self):
         html = self.render('````markdown\n```clab\n' + SOURCE + '```\n````')
         self.assertNotIn('<clab-topology ', html)
@@ -59,6 +63,7 @@ class TopologyTests(unittest.TestCase):
             '```clab grid="squares"\n' + SOURCE + '```',
             '```clab theme="blue"\n' + SOURCE + '```',
             '```clab link-style="curvy"\n' + SOURCE + '```',
+            '```clab layout="radial"\n' + SOURCE + '```',
             '```clab link-hover="sometimes"\n' + SOURCE + '```',
             '```clab fit-padding="NaN"\n' + SOURCE + '```',
             '```clab fit-padding="3"\n' + SOURCE + '```',

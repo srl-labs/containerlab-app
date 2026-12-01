@@ -15,10 +15,24 @@ const STATUS_COLORS = {
   failed: "var(--vscode-errorForeground, #f85149)"
 } as const;
 
+/** The round part of the pill: the run control, or the same icon where nothing can be run. */
+const CONTROL_STYLE: React.CSSProperties = {
+  width: 26,
+  height: 26,
+  flexShrink: 0,
+  display: "grid",
+  placeItems: "center",
+  padding: 0,
+  border: 0,
+  borderRadius: "50%",
+  color: "var(--vscode-button-foreground, #ffffff)"
+};
+
 /**
  * A button on the canvas that runs a script on the lab host. The round run
  * control runs and stops it; the rest of the pill drags, selects and opens the
- * editor. Without canvas handlers (the viewer) it is only a label.
+ * editor. Without canvas handlers (the viewer) there is no host to run the
+ * script on: the pill looks the same, and its icon is not a control.
  */
 const ScriptButtonNodeComponent: React.FC<NodeProps> = ({ id, data, selected }) => {
   const nodeData = data as ScriptButtonNodeData;
@@ -50,7 +64,7 @@ const ScriptButtonNodeComponent: React.FC<NodeProps> = ({ id, data, selected }) 
         display: "inline-flex",
         alignItems: "center",
         gap: 8,
-        padding: handlers ? "4px 12px 4px 4px" : "4px 12px",
+        padding: "4px 12px 4px 4px",
         borderRadius: 999,
         background: "var(--vscode-editorWidget-background, #252526)",
         border: `1px solid ${ringColor}`,
@@ -60,6 +74,8 @@ const ScriptButtonNodeComponent: React.FC<NodeProps> = ({ id, data, selected }) 
         fontWeight: 500,
         whiteSpace: "nowrap",
         userSelect: "none",
+        // Nothing happens on a click where the script cannot be run; do not point at it.
+        cursor: handlers ? undefined : "default",
         transition: "border-color 160ms ease"
       }}
     >
@@ -74,23 +90,19 @@ const ScriptButtonNodeComponent: React.FC<NodeProps> = ({ id, data, selected }) 
           onClick={handleRun}
           onDoubleClick={stopDoubleClick}
           style={{
-            width: 26,
-            height: 26,
-            flexShrink: 0,
-            display: "grid",
-            placeItems: "center",
-            padding: 0,
-            border: 0,
-            borderRadius: "50%",
+            ...CONTROL_STYLE,
             background: accent,
-            color: "var(--vscode-button-foreground, #ffffff)",
             opacity: support.hostScript ? 1 : 0.5,
             cursor: support.hostScript ? "pointer" : "not-allowed"
           }}
         >
           {running ? <StopIcon sx={{ fontSize: 17 }} /> : <Icon sx={{ fontSize: 17 }} />}
         </button>
-      ) : null}
+      ) : (
+        <span aria-hidden="true" data-testid={`script-button-icon-${id}`} style={{ ...CONTROL_STYLE, background: accent }}>
+          <Icon sx={{ fontSize: 17 }} />
+        </span>
+      )}
       <span>{label}</span>
     </div>
   );

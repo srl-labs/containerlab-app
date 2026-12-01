@@ -719,11 +719,12 @@ function buildInitialTopoViewerData(
   };
 }
 
+/** Applies a snapshot; tells whether its nodes had no positions and were laid out here. */
 export function applySnapshotToStores(
   snapshot: TopologySnapshot,
   options: ApplySnapshotOptions = {},
   client?: TopologySessionClient
-): void {
+): boolean {
   client?.setRevision(snapshot.revision);
 
   const annotations = normalizeAnnotations(snapshot.annotations);
@@ -750,7 +751,8 @@ export function applySnapshotToStores(
 
   // Apply force layout when no preset positions exist and geo coordinates are not driving layout.
   // This handles the case when annotation.json doesn't exist or positions were cleared (e.g. undo).
-  if (!hasPresetPositions(mergedNodes) && !hasGeoCoordinates(annotations)) {
+  const needsLayout = !hasPresetPositions(mergedNodes) && !hasGeoCoordinates(annotations);
+  if (needsLayout) {
     const layoutNodes = applyForceLayout(mergedNodes, markedEdges);
     const { nodes: snappedNodes, positions } = normalizeLayoutableNodePositions(
       layoutNodes,
@@ -777,4 +779,5 @@ export function applySnapshotToStores(
   if (options.isInitialLoad === true) {
     useCanvasStore.getState().requestFitView();
   }
+  return needsLayout;
 }

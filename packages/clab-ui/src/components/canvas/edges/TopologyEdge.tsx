@@ -1306,6 +1306,16 @@ function getStrokeStyle(
 
 type StrokeStyle = ReturnType<typeof getStrokeStyle>;
 
+/** The state a link is drawn in the color of; tells a stylesheet which links it may color. */
+function shownLinkStatus(
+  linkStatus: string | undefined,
+  useLinkStatusColor: boolean
+): string | undefined {
+  return useLinkStatusColor && (linkStatus === "up" || linkStatus === "down")
+    ? linkStatus
+    : undefined;
+}
+
 /** The traffic chart's TX and RX colors, so links and charts read the same. */
 const TRAFFIC_FLOW_FORWARD_COLOR = "#569cd6";
 const TRAFFIC_FLOW_REVERSE_COLOR = "#4ec9b0";
@@ -1638,6 +1648,7 @@ const TopologyEdgeComponent: React.FC<EdgeProps> = ({ id, source, target, data, 
           strokeWidth: stroke.width,
           stroke: stroke.color
         }}
+        data-link-status={shownLinkStatus(edgeData.linkStatus, !colorInterfacesByState)}
         className="react-flow__edge-path"
       />
       <TrafficFlowOverlay data={data} path={geometry.path} points={geometry.points} stroke={stroke} />

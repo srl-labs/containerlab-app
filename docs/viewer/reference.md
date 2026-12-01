@@ -24,6 +24,7 @@ Use a `clab` code fence at the top level of a Markdown page. Option values conta
 | `link-hover` | `false` | Highlight a hovered link and both of its devices, and fade the other links |
 | `zoom`, `pan` | `true` | Enable wheel/pinch zoom and dragging the canvas independently. Use `zoom="false"` to let the page scroll over the diagram. |
 | `fit-padding` | `0.25` | Space around the fitted graph, from `0` to `2` |
+| `layout` | `force` | How a topology without saved positions is laid out: a quick `force` layout, or `auto` for the layered layout of the apps, which loads on demand. A saved layout stays as it is; nodes added to the topology since are set below it |
 | `loading` | `lazy` | Start near the viewport; use `eager` for the main diagram at the top of a page |
 | `height` | `460` | Panel height in pixels, from 240 to 1000 |
 | `filename` | File basename or `topology.clab.yml` | Name used when downloading |
@@ -31,6 +32,8 @@ Use a `clab` code fence at the top level of a Markdown page. Option values conta
 A file reference and inline YAML cannot be combined. Missing files, malformed YAML, unknown options, and invalid annotations fail the docs build instead of silently leaving a broken example.
 
 Boolean options accept `true` or `false` in Markdown. In HTML, an empty attribute means true, and `controls="false"` means false. See [customization recipes](customize.md) for combinations.
+
+Fitting the topology never zooms in past twice its natural size, so a lab of two or three nodes does not fill the panel.
 
 The [customization studio](customize.md#playground) applies these options to example labs and exports the matching Markdown, CSS, and annotations.
 
@@ -93,7 +96,7 @@ Set CSS custom properties on the element or a selector matching it. The componen
 | `--clab-raised` | Toolbar and controls surface |
 | `--clab-text`, `--clab-muted` | Primary and secondary text |
 | `--clab-accent` | Active controls and focus outline |
-| `--clab-edge` | Optional link color |
+| `--clab-edge` | Optional link color; a link that shows its [state](#live-state) keeps the color of that state |
 | `--clab-border` | Component separators |
 | `--clab-font` | Component and node label font; use a system font for the fastest start |
 | `--clab-radius`, `--clab-shadow` | Frame shape and shadow |
@@ -114,9 +117,60 @@ clab-topology.my-diagram {
 
 Choose `transparent="false"` to use a custom canvas background with the borderless preset.
 
+## Live state
+
+The viewer draws a topology file. Give it the state of the deployed lab as well, and it shows which nodes run and which links are up, the way the apps do. The HTML element takes two more attributes, which the Markdown fence does not have:
+
+| Attribute | Default | Purpose |
+| --- | --- | --- |
+| `runtime-src` | None | URL of the lab state as JSON; once its viewer is loaded, the element asks for it again and again while the page is visible |
+| `runtime-interval` | `5` | Seconds between two requests, at least `1` |
+
+```html
+<clab-topology title="My lab" runtime-src="/labs/demo/state.json" runtime-interval="3" inspector>
+  <pre>…</pre>
+</clab-topology>
+```
+
+The state is a list of nodes. A `name` is the node name from the topology or the name of its container, and `state` is the container state. The other fields are optional; leave them out or set them to `null`:
+
+```json
+{
+  "nodes": [
+    {
+      "name": "leaf1",
+      "state": "running",
+      "status": "Up 5 minutes (healthy)",
+      "ipv4Address": "172.20.20.2",
+      "ipv6Address": "3fff:172:20:20::2",
+      "interfaces": [{ "name": "e1-1", "state": "up" }]
+    },
+    { "name": "leaf2", "state": "exited" }
+  ]
+}
+```
+
+A container name is matched to its node by the lab name in the topology file. A lab that runs under another name, deployed with `--name` or named from an environment variable, is matched by the node name its containers end with. A distributed SR-SIM node takes its state from the containers of its components, `<node>-<slot>`.
+
+With a state the lab counts as deployed:
+
+- A running node looks as it does without a state. A stopped or paused node dims and gets a badge, a node that starts pulses, and an unhealthy one gets an orange outline. `status` tells a starting or unhealthy node, in the words Docker uses.
+- A node the state does not list shows as stopped.
+- A link turns green when the interfaces at both of its ends are `up`, and red when one is not. Without the interfaces of both ends it keeps its color.
+- The footer counts the running nodes, and the inspector adds the state and the management address of the selected node. A bridge is no container: it has no state and is not counted.
+
+A source that answers `null`, fails to answer, takes more than 10 seconds, or answers something else than this list clears the state: the lab is shown as not deployed, and the topology is drawn all the same. `null` is also the answer to give for a lab that is not deployed.
+
+To push the state instead, for example from a WebSocket, call `setRuntime` on the element once it is defined. Pass `null` for a lab that is not deployed.
+
+```js
+await customElements.whenDefined("clab-topology");
+document.querySelector("clab-topology").setRuntime({ nodes: [{ name: "leaf1", state: "running" }] });
+```
+
 ## Loading performance
 
-The static viewer shares the GUI's graph renderers without loading its editor, Monaco, map engine, or schema. Saved positions avoid automatic layout work. Text, shape, group, and traffic annotations load their renderers only when used. Examples below the viewport and YAML-only examples defer the canvas entirely.
+The static viewer shares the GUI's graph renderers without loading its editor, Monaco, map engine, or schema. Saved positions avoid automatic layout work. The `auto` layout fetches its layout engine, about 440 KB compressed, only for a topology without saved positions. Text, shape, group, and traffic annotations load their renderers only when used. Examples below the viewport and YAML-only examples defer the canvas entirely.
 
 For an above-the-fold diagram, use `loading="eager"`, keep its annotations alongside its YAML, and serve the generated assets with gzip or Brotli compression and caching. Hashed asset filenames are safe to cache. Very large topologies, rich annotations, device speed, and network conditions affect startup time.
 
@@ -132,7 +186,7 @@ In this repository, `pnpm docs:build && pnpm docs:perf` checks three cold loads 
 
 ## Standalone viewer messages
 
-The iframe first sends `clab-viewer:ready`. Its parent replies with `clab-viewer:render`, including `yaml`, optional raw JSON `annotations`, `theme` (`light` or `dark`), optional `borderless` (a boolean), and optional `options`. Individual options override the borderless preset:
+The iframe first sends `clab-viewer:ready`. Its parent replies with `clab-viewer:render`, including `yaml`, optional raw JSON `annotations`, `theme` (`light` or `dark`), optional `borderless` (a boolean), optional `options`, and the optional [state of the deployed lab](#live-state) as `runtime`. Individual options override the borderless preset:
 
 ```js
 frame.contentWindow.postMessage({
@@ -149,6 +203,7 @@ frame.contentWindow.postMessage({
     linkStyle: "elbow", // "straight", "elbow", or "curve"
     linkCurvature: 0.5, // curve links only, from 0.2 to 1
     linkHover: true,
+    layout: "auto", // "force" or "auto", for a topology without saved positions
     zoomOnScroll: false,
     panOnDrag: true,
     fitPadding: 0.15,
@@ -162,8 +217,10 @@ frame.contentWindow.postMessage({
 | `clab-viewer:loaded` | Viewer → parent | Returns node metadata, YAML line ranges, and link count after the fitted graph is painted |
 | `clab-viewer:select` | Viewer → parent | Selected `id`, or `null` when cleared |
 | `clab-viewer:error` | Viewer → parent | Parse or initialization error `message` |
+| `clab-viewer:state` | Viewer → parent | After the topology or its state is drawn: `deployed`, and for a deployed lab the `nodes` with their `id`, `state`, `status`, `ipv4Address` and `ipv6Address` |
 | `clab-viewer:theme` | Parent → viewer | Update `theme` without remounting |
+| `clab-viewer:runtime` | Parent → viewer | Replace the state of the deployed lab with `runtime`, or clear it with `null`, without remounting |
 | `clab-viewer:fit` | Parent → viewer | Fit all nodes in the viewport |
 | `clab-viewer:focus` | Parent → viewer | Inspect and focus a node by `id` |
 
-JavaScript consumers can import `mountViewer` from `@containerlab/clab-viewer` and its stylesheet from `@containerlab/clab-viewer/styles.css`. Give the mount container a height. Its `viewerOptions` accepts the options above plus an `onNodeSelect` callback; top-level `onReady` receives the topology description after painting, and `onError` handles rendering errors. `borderless` is a top-level option. Call the returned handle's `unmount()` during cleanup or before replacing the topology. Since direct mounts share stores, use the HTML component or standalone iframe for multiple independent viewers on one page. The package bundles React and does not require it in the host application.
+JavaScript consumers can import `mountViewer` from `@containerlab/clab-viewer` and its stylesheet from `@containerlab/clab-viewer/styles.css`. Give the mount container a height. Its `viewerOptions` accepts the options above plus an `onNodeSelect` callback; top-level `onReady` receives the topology description after painting, and `onError` handles rendering errors. `borderless` and `runtime`, the state of the deployed lab, are top-level options. The returned handle's `setRuntime()` shows a new state, or none when called without one. Call its `unmount()` during cleanup or before replacing the topology. Since direct mounts share stores, use the HTML component or standalone iframe for multiple independent viewers on one page. The package bundles React and does not require it in the host application.

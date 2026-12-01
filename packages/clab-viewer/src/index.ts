@@ -1,10 +1,20 @@
-import { mountViewer as mountSharedViewer } from "../../clab-ui/src/viewer/mountViewer";
+import { mountViewer as mountSharedViewer, setViewerRuntime } from "../../clab-ui/src/viewer/mountViewer";
 import type { MountViewerOptions, ViewerHandle } from "../../clab-ui/src/viewer/publicTypes";
 
-export type { MountViewerOptions, ViewerHandle, ViewerNodeInfo, ViewerOptions } from "../../clab-ui/src/viewer/publicTypes";
+export type {
+  MountViewerOptions, ViewerHandle, ViewerNodeInfo, ViewerOptions, ViewerRuntime, ViewerRuntimeInterface, ViewerRuntimeNode
+} from "../../clab-ui/src/viewer/publicTypes";
 
 /** Mount one read-only canvas. Use the HTML component for multiple isolated diagrams. */
 export function mountViewer(container: Element, options: MountViewerOptions): ViewerHandle {
   const root = mountSharedViewer(container, options);
-  return { unmount: () => root.unmount() };
+  let mounted = true;
+  return {
+    // Direct mounts share stores: a handle that was unmounted must not touch the viewer that follows.
+    setRuntime: runtime => { if (mounted) setViewerRuntime(runtime); },
+    unmount: () => {
+      mounted = false;
+      root.unmount();
+    }
+  };
 }

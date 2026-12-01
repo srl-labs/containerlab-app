@@ -1,7 +1,7 @@
 import type { ReactFlowInstance } from "@xyflow/react";
 import { LINK_CURVATURE_RANGE } from "../components/canvas/elbowRouting";
 import { isRecord } from "../core/utilities/typeHelpers";
-import type { ViewerOptions as PublicViewerOptions } from "./publicTypes";
+import type { ViewerOptions as PublicViewerOptions, ViewerRuntime } from "./publicTypes";
 
 export interface ViewerOptions extends PublicViewerOptions {
   onInit?: (instance: ReactFlowInstance) => void;
@@ -15,6 +15,7 @@ export function resolveViewerOptions(options: ViewerOptions = {}, borderless = f
     background: options.background ?? (borderless ? "none" : "dots"),
     transparent: options.transparent ?? borderless,
     nodeLabels: options.nodeLabels ?? true,
+    layout: options.layout ?? "force",
     linkHover: options.linkHover ?? false,
     zoomOnScroll: options.zoomOnScroll ?? true,
     panOnDrag: options.panOnDrag ?? true,
@@ -34,6 +35,13 @@ function isAppearance(value: unknown): boolean {
   return value === undefined || (isRecord(value) && Object.values(value).every(value => typeof value === "string"));
 }
 
+const CHOICES: Record<string, readonly string[]> = {
+  background: ["dots", "lines", "none"],
+  linkLabels: ["show-all", "on-select", "hide"],
+  linkStyle: ["straight", "elbow", "curve"],
+  layout: ["force", "auto"]
+};
+
 /** postMessage payloads are untrusted; validate options before touching the canvas. */
 export function isViewerOptions(value: unknown): value is ViewerOptions | undefined {
   if (value === undefined) return true;
@@ -42,8 +50,25 @@ export function isViewerOptions(value: unknown): value is ViewerOptions | undefi
   for (const key of ["controls", "transparent", "nodeLabels", "linkHover", "zoomOnScroll", "panOnDrag"]) {
     if (options[key] !== undefined && typeof options[key] !== "boolean") return false;
   }
-  if (options.background !== undefined && !["dots", "lines", "none"].includes(String(options.background))) return false;
-  if (options.linkLabels !== undefined && !["show-all", "on-select", "hide"].includes(String(options.linkLabels))) return false;
-  if (options.linkStyle !== undefined && !["straight", "elbow", "curve"].includes(String(options.linkStyle))) return false;
+  for (const [key, choices] of Object.entries(CHOICES)) {
+    if (options[key] !== undefined && !choices.includes(String(options[key]))) return false;
+  }
   return isFitPadding(options.fitPadding) && isLinkCurvature(options.linkCurvature) && isAppearance(options.appearance);
+}
+
+/** JSON has no `undefined`: a source writes `null` for a value it does not have. */
+function isOptionalString(value: unknown): boolean {
+  return value === undefined || value === null || typeof value === "string";
+}
+
+/** The lab state arrives from the embedding page or a URL it names; validate it like the options. */
+export function isViewerRuntime(value: unknown): value is ViewerRuntime {
+  if (!isRecord(value) || !Array.isArray(value.nodes)) return false;
+  return value.nodes.every((node: unknown) =>
+    isRecord(node) && typeof node.name === "string" && typeof node.state === "string" &&
+    isOptionalString(node.status) && isOptionalString(node.ipv4Address) && isOptionalString(node.ipv6Address) &&
+    (node.interfaces === undefined || node.interfaces === null || (Array.isArray(node.interfaces) && node.interfaces.every((iface: unknown) =>
+      isRecord(iface) && typeof iface.name === "string" && typeof iface.state === "string" && isOptionalString(iface.alias)
+    )))
+  );
 }

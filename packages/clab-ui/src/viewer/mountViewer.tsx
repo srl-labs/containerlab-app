@@ -7,8 +7,9 @@ import { useTopoViewerStore } from "../stores/topoViewerStore";
 import { useGraphStore } from "../stores/graphStore";
 import { useCanvasStore } from "../stores/canvasStore";
 import { applyThemeVars } from "../theme/devTheme";
+import { getRecordUnknown } from "../core/utilities/typeHelpers";
 
-import type { MountViewerOptions as PublicMountViewerOptions } from "./publicTypes";
+import type { MountViewerOptions as PublicMountViewerOptions, ViewerRuntime } from "./publicTypes";
 import { prepareViewer } from "./prepareViewer";
 import { ViewerCanvas } from "./ViewerCanvas";
 import { resolveViewerOptions, type ViewerOptions } from "./options";
@@ -18,14 +19,105 @@ export interface MountViewerOptions extends PublicMountViewerOptions {
   viewerOptions?: ViewerOptions;
 }
 
+/** The topology on the canvas, kept to apply a new lab state to it. Direct mounts share stores. */
+let mounted: { yaml: string; annotations?: string; runtime?: string } | null = null;
+
+/** Per-node annotation flags otherwise override React Flow's read-only canvas props. */
+function lockNodes(): void {
+  useGraphStore.getState().setNodes(nodes => nodes.map(node => ({ ...node, draggable: false, connectable: false, deletable: false })));
+}
+
+/** Node states only show for a deployed lab; a lab without a state keeps its documentation look. */
+function showRuntimeBadges(deployed: boolean): void {
+  useCanvasStore.setState(state => ({ nodeRenderConfig: { ...state.nodeRenderConfig, suppressRuntimeBadges: !deployed } }));
+}
+
+/**
+ * Places nodes without saved positions with the layered layout of the apps. ELK is most of that
+ * layout's code, so it is fetched only here; without it the force layout already applied stays.
+ */
+async function applyAutoLayout(isCurrent: () => boolean): Promise<void> {
+  try {
+    const { applyAutoLayout: layout } = await import("../components/canvas/layout/autoLayout");
+    if (!isCurrent()) return;
+    const graph = useGraphStore.getState();
+    const { nodes, edges } = await layout(graph.nodes, graph.edges);
+    if (!isCurrent()) return;
+    // The lab state may have been replaced while the layout ran: keep the nodes and links that
+    // are on the canvas now, and take from the layout only what it decides.
+    const laidNodes = new Map(nodes.map(node => [node.id, node]));
+    const laidEdges = new Map(edges.map(edge => [edge.id, edge]));
+    graph.setNodes(current => current.map(node => {
+      const laid = laidNodes.get(node.id);
+      return laid === undefined ? node : { ...node, position: laid.position, data: { ...node.data, layer: laid.data.layer } };
+    }));
+    graph.setEdges(current => current.map(edge => {
+      const laid = laidEdges.get(edge.id);
+      return laid?.data === undefined ? edge : { ...edge, data: { ...edge.data, topologyType: laid.data.topologyType } };
+    }));
+  } catch (error) {
+    console.warn("[clab-viewer] The auto layout could not be loaded; using the force layout.", error);
+  }
+}
+
+/**
+ * Shows a new state of the deployed lab, or none, on the mounted topology. Positions, the
+ * viewport and the selection stay; only what the state decides is replaced.
+ */
+export function setViewerRuntime(runtime?: ViewerRuntime): void {
+  if (mounted === null) return;
+  const serialized = runtime === undefined ? undefined : JSON.stringify(runtime);
+  if (serialized === mounted.runtime) return;
+  const { snapshot } = prepareViewer(mounted.yaml, mounted.annotations, runtime);
+  // Remember only a state that could be drawn: one that was refused has to be refused again.
+  mounted.runtime = serialized;
+  const nodeData = new Map(snapshot.nodes.map(node => [node.id, getRecordUnknown(node.data)]));
+  const edgeData = new Map(snapshot.edges.map(edge => [edge.id, getRecordUnknown(edge.data)]));
+  const graph = useGraphStore.getState();
+  graph.setNodes(nodes => nodes.map(node => {
+    const data = nodeData.get(node.id);
+    return data === undefined ? node : { ...node, data: { ...node.data, state: data.state, extraData: data.extraData } };
+  }));
+  graph.setEdges(edges => edges.map(edge => {
+    const data = edgeData.get(edge.id);
+    return data === undefined ? edge : { ...edge, data: { ...edge.data, linkStatus: data.linkStatus, extraData: data.extraData } };
+  }));
+  useTopoViewerStore.getState().setDeploymentState(snapshot.deploymentState);
+  showRuntimeBadges(runtime !== undefined);
+}
+
+/** The state the canvas shows for each node of a deployed lab, matched to the topology by the parser. */
+export function viewerNodeStates(): { deployed: boolean; nodes: Record<string, string>[] } {
+  // The stores keep the last topology after its viewer is gone; that one is on no canvas.
+  const deployed = mounted !== null && useTopoViewerStore.getState().deploymentState === "deployed";
+  if (!deployed) return { deployed, nodes: [] };
+  const text = (value: unknown): string => (typeof value === "string" ? value : "");
+  const nodes = useGraphStore.getState().nodes.filter(node => node.type === "topology-node").map(node => {
+    const extraData = getRecordUnknown(getRecordUnknown(node.data)?.extraData);
+    return {
+      id: node.id,
+      state: text(extraData?.state),
+      status: text(extraData?.status),
+      ipv4Address: text(extraData?.mgmtIpv4Address),
+      ipv6Address: text(extraData?.mgmtIpv6Address)
+    };
+  });
+  return { deployed, nodes };
+}
+
 // Reuse the editor's parser, saved-layout normalization, and renderers without starting the
 // editor, its host session, schema, commands, panels, or subscriptions.
 export function mountViewer(container: Element, options: MountViewerOptions): Root {
-  const { snapshot, description } = prepareViewer(options.yaml, options.annotations);
+  const { snapshot, description } = prepareViewer(options.yaml, options.annotations, options.runtime);
+  const current = {
+    yaml: options.yaml,
+    annotations: options.annotations,
+    runtime: options.runtime === undefined ? undefined : JSON.stringify(options.runtime)
+  };
+  mounted = current;
   useTopoViewerStore.setState(useTopoViewerStore.getInitialState());
-  applySnapshotToStores(snapshot);
-  // Per-node annotation flags otherwise override React Flow's read-only canvas props.
-  useGraphStore.getState().setNodes(nodes => nodes.map(node => ({ ...node, draggable: false, connectable: false, deletable: false })));
+  const needsLayout = applySnapshotToStores(snapshot);
+  lockNodes();
   const resolved = resolveViewerOptions(options.viewerOptions, options.borderless);
   useTopoViewerStore.setState({
     isLocked: true,
@@ -39,7 +131,7 @@ export function mountViewer(container: Element, options: MountViewerOptions): Ro
     annotationHandlers: null,
     hoveredLink: null,
     linkHoverHighlight: resolved.linkHover,
-    nodeRenderConfig: { suppressLabels: !resolved.nodeLabels, suppressRuntimeBadges: true },
+    nodeRenderConfig: { suppressLabels: !resolved.nodeLabels, suppressRuntimeBadges: options.runtime === undefined },
     edgeRenderConfig: {
       labelMode: resolved.linkLabels ?? useTopoViewerStore.getState().linkLabelMode,
       suppressLabels: false,
@@ -48,6 +140,29 @@ export function mountViewer(container: Element, options: MountViewerOptions): Ro
   });
   applyThemeVars(options.theme ?? "dark");
   const root = createRoot(container, { onUncaughtError: options.onError });
-  root.render(<ViewerCanvas options={resolved} onReady={() => options.onReady?.(description)} />);
+  const render = (): void => {
+    root.render(<ViewerCanvas options={resolved} onReady={() => options.onReady?.(description)} />);
+  };
+  // A viewer that is gone takes no more states. Direct mounts share stores, so the topology is
+  // only forgotten when no other viewer took its place.
+  let unmounted = false;
+  const unmount = root.unmount.bind(root);
+  root.unmount = () => {
+    unmounted = true;
+    if (mounted === current) mounted = null;
+    unmount();
+  };
+  if (!needsLayout || resolved.layout !== "auto") {
+    render();
+    return root;
+  }
+  // The canvas is painted once, on the layout it keeps. A viewer unmounted or replaced while
+  // the layout loads must not be drawn into, nor move the nodes of the topology that follows.
+  const isCurrent = (): boolean => !unmounted && mounted === current;
+  void applyAutoLayout(isCurrent).then(() => {
+    if (!isCurrent()) return;
+    lockNodes();
+    render();
+  });
   return root;
 }

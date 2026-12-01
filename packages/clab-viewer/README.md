@@ -32,9 +32,11 @@ topology:
 </clab-topology>
 ```
 
-Each component owns an isolated iframe and includes Topology, YAML, and split views, copy/download, and fullscreen controls. Clicking a node highlights its YAML lines. Add `inspector` for a node menu with details, and `controls` for floating zoom buttons. Use `theme="light"` or `theme="dark"` to fix a theme; otherwise it follows the system preference. `borderless` displays only the canvas. HTML-escape YAML when generating markup; for JavaScript-created elements, assign the source through `pre.textContent`.
+Each component owns an isolated iframe and includes Topology, YAML, and split views, copy/download, and fullscreen controls. Clicking a node highlights its YAML lines. Add `inspector` for a node menu with details, and `controls` for floating zoom buttons. Without saved positions the nodes get a quick force layout; `layout="auto"` uses the layered layout of the Containerlab apps, loaded on demand. Use `theme="light"` or `theme="dark"` to fix a theme; otherwise it follows the system preference. `borderless` displays only the canvas. HTML-escape YAML when generating markup; for JavaScript-created elements, assign the source through `pre.textContent`.
 
 Pass saved annotations as a JSON string in the `annotations` attribute. Attributes are read when the element connects: replace the element to change its topology or options. Removing it disposes its iframe and listeners. This is the supported integration for multiple independent diagrams on one page.
+
+To show a deployed lab, point `runtime-src` at a URL that returns its state as JSON, `{ "nodes": [{ "name": "client", "state": "running" }] }`, or call the element's `setRuntime()`. Stopped nodes get a badge, links take the color of their interfaces' state, also where the page sets a link color, and the footer counts the running nodes.
 
 Static files are also addressable through `@containerlab/clab-viewer/static/*`, for example `require.resolve("@containerlab/clab-viewer/static/viewer.html")` in a build script. Copy the full directory rather than bundling `component.mjs` on its own.
 
@@ -65,7 +67,7 @@ const viewer = mountViewer(container, {
 viewer.unmount();
 ```
 
-The API mounts a read-only canvas without the HTML component's surrounding toolbar or source pane. `annotations` accepts raw annotations JSON. `borderless` enables a transparent canvas preset. `viewerOptions` controls labels, grid, zoom, pan, fit padding, and appearance. All public TypeScript types ship with the package.
+The API mounts a read-only canvas without the HTML component's surrounding toolbar or source pane. `annotations` accepts raw annotations JSON. `runtime` takes the state of the deployed lab, and `viewer.setRuntime()` replaces it later or clears it. `borderless` enables a transparent canvas preset. `viewerOptions` controls labels, grid, zoom, pan, fit padding, and appearance. All public TypeScript types ship with the package.
 
 Call `mountViewer` in the browser after the container exists, such as in a React effect, and call `unmount` during cleanup. Direct mounts share stores within one module instance, so use one direct mount at a time or the HTML component for multiple diagrams. To replace a directly mounted topology, unmount it before mounting the next one.
 

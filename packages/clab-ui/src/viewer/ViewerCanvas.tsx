@@ -7,6 +7,7 @@ import {
 import { TopologyNode } from "../components/canvas/nodes/TopologyNode";
 import { NetworkNode } from "../components/canvas/nodes/NetworkNode";
 import { TopologyEdge } from "../components/canvas/edges/TopologyEdge";
+import { MAX_FIT_ZOOM } from "../components/canvas/fitView";
 import { IconBackgroundContext } from "../icons/iconInk";
 import { useGraphStore } from "../stores/graphStore";
 import { useTopoViewerStore } from "../stores/topoViewerStore";
@@ -33,7 +34,7 @@ function ViewportReady({ options, onReady }: { options: Options; onReady: () => 
     if (!initialized || ready.current) return;
     let cancelled = false;
     let frame = 0;
-    void flow.fitView({ padding: options.fitPadding, duration: 0 }).then(() => {
+    void flow.fitView({ padding: options.fitPadding, maxZoom: MAX_FIT_ZOOM, duration: 0 }).then(() => {
       if (cancelled) return;
       // A second animation frame means the fitted graph has actually had a paint opportunity.
       frame = requestAnimationFrame(() => {
@@ -87,7 +88,7 @@ function Canvas({ options, onReady }: { options: Options; onReady: () => void })
           proOptions={{ hideAttribution: true }}
         >
           {options.background !== "none" && <Background variant={options.background === "lines" ? BackgroundVariant.Lines : BackgroundVariant.Dots} gap={20} color="var(--viewer-border, var(--vscode-panel-border))" />}
-          {options.controls && <Controls showInteractive={false} fitViewOptions={{ padding: options.fitPadding }} />}
+          {options.controls && <Controls showInteractive={false} fitViewOptions={{ padding: options.fitPadding, maxZoom: MAX_FIT_ZOOM }} />}
           <ViewportReady options={options} onReady={onReady} />
         </ReactFlow>
       </div>

@@ -46,7 +46,8 @@ html[data-clab-theme="light"] {
   border-color: var(--viewer-border, var(--vscode-panel-border));
 }
 .clab-viewer-canvas .react-flow, .clab-viewer-canvas .react-flow__background { background-color: var(--viewer-background, var(--vscode-editor-background)) !important; }
-.clab-viewer-canvas[style*="--viewer-edge"] .react-flow__edge-path { stroke: var(--viewer-edge) !important; }
+/* The link color of the page gives way to the state of a link, which says more. */
+.clab-viewer-canvas[style*="--viewer-edge"] .react-flow__edge-path:not([data-link-status]) { stroke: var(--viewer-edge) !important; }
 .clab-viewer-canvas .react-flow__node:focus-visible { outline-color: var(--viewer-accent, #51b6e8); }
 .react-flow__controls-button:hover { background: var(--vscode-input-background); }
 .react-flow__node-topology-node { cursor: pointer !important; }
@@ -58,9 +59,14 @@ html[data-clab-theme="light"] {
   font-size: 13px !important;
   letter-spacing: .01em;
 }
-/* Documentation describes the topology, not a running deployment. */
-.topology-node-runtime-badge { display: none !important; }
-.topology-node-icon { opacity: 1 !important; }
+/* Node states show only once the host gives the state of a deployed lab; the canvas asks for
+ * no badge otherwise. Starting and unhealthy nodes look as they do in the editor (global.css). */
+@keyframes clab-node-booting {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .35; }
+}
+.react-flow__node .node-booting { animation: clab-node-booting 1.8s ease-in-out infinite; }
+.react-flow__node .node-unhealthy { box-shadow: 0 0 0 2px #ea580c, 0 0 10px 2px rgba(234, 88, 12, .55); }
 .react-flow__node:focus-visible { outline: 2px solid #51b6e8; outline-offset: 6px; border-radius: 8px; }
 html[data-clab-selected] .react-flow__node.clab-viewer-selected {
   filter: drop-shadow(0 0 9px #48bce077);
@@ -74,4 +80,5 @@ html[data-clab-borderless="true"] #root { background: transparent !important; }
 html[data-clab-borderless="true"] .topology-node-label { text-shadow: none !important; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+  .react-flow__node .node-booting { opacity: .55 !important; }
 }

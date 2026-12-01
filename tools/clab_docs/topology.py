@@ -36,6 +36,7 @@ class TopologyPreprocessor(Preprocessor):
             "grid": {"dots", "lines", "none"},
             "link-labels": {"show-all", "on-select", "hide"},
             "link-style": {"straight", "elbow", "curve"},
+            "layout": {"force", "auto"},
             "loading": {"eager", "lazy"},
         }
         allowed = {"title", "file", "annotations", "view", "height", "filename", "fit-padding", "link-curvature"} | toggles | choices.keys()
