@@ -24,6 +24,8 @@ const nodeTypes = {
   "traffic-rate-node": lazy(() => import("../components/canvas/nodes/TrafficRateNode").then(m => ({ default: m.TrafficRateNode }))),
   "script-button-node": lazy(() => import("../components/canvas/nodes/ScriptButtonNode").then(m => ({ default: m.ScriptButtonNode })))
 };
+// The card is fetched when a viewer asks for it, like the richer annotations.
+const HoverCard = lazy(() => import("./ViewerHoverCard"));
 type Options = ReturnType<typeof resolveViewerOptions>;
 
 function ViewportReady({ options, onReady }: { options: Options; onReady: () => void }) {
@@ -57,6 +59,7 @@ function Canvas({ options, onReady }: { options: Options; onReady: () => void })
   const onNodesChange = useGraphStore(state => state.onNodesChange);
   const onEdgesChange = useGraphStore(state => state.onEdgesChange);
   const appearance = options.appearance;
+  const canvas = useRef<HTMLDivElement>(null);
   const style: React.CSSProperties & Record<`--viewer-${string}`, string | undefined> = {
     "--viewer-background": options.transparent ? "transparent" : appearance?.background,
     // Link labels and line outlines need a solid color even on a transparent canvas.
@@ -70,7 +73,7 @@ function Canvas({ options, onReady }: { options: Options; onReady: () => void })
   };
   return (
     <IconBackgroundContext.Provider value={appearance?.background ?? null}>
-      <div className="clab-viewer-canvas" style={style}>
+      <div ref={canvas} className="clab-viewer-canvas" style={style}>
         <ReactFlow
           nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
           onNodesChange={onNodesChange} onEdgesChange={onEdgesChange}
@@ -91,6 +94,7 @@ function Canvas({ options, onReady }: { options: Options; onReady: () => void })
           {options.controls && <Controls showInteractive={false} fitViewOptions={{ padding: options.fitPadding, maxZoom: MAX_FIT_ZOOM }} />}
           <ViewportReady options={options} onReady={onReady} />
         </ReactFlow>
+        {options.hoverCards && <Suspense fallback={null}><HoverCard canvasRef={canvas} /></Suspense>}
       </div>
     </IconBackgroundContext.Provider>
   );

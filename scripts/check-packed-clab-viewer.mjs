@@ -72,7 +72,7 @@ try {
   fs.writeFileSync(path.join(temporary, "consumer.ts"), `
     import { mountViewer, type MountViewerOptions, type ViewerHandle, type ViewerNodeInfo, type ViewerOptions, type ViewerRuntime } from "@containerlab/clab-viewer";
     import "@containerlab/clab-viewer/styles.css";
-    const options: ViewerOptions = { background: "lines", onNodeSelect: id => { document.body.dataset.selected = id ?? ""; } };
+    const options: ViewerOptions = { background: "lines", hoverCards: true, onNodeSelect: id => { document.body.dataset.selected = id ?? ""; } };
     const input: MountViewerOptions = {
       yaml: ${JSON.stringify(yaml)}, theme: "light", viewerOptions: options,
       onReady: ({ nodes, links }) => {
@@ -89,6 +89,7 @@ try {
     const runtime: ViewerRuntime = ${JSON.stringify(runtime)};
     document.getElementById("live")!.onclick = () => viewer.setRuntime(runtime);
     document.getElementById("static")!.onclick = () => viewer.setRuntime();
+    document.getElementById("undeployed")!.onclick = () => viewer.setRuntime(null);
     document.getElementById("refuse")!.onclick = () => {
       let refused = 0;
       for (let turn = 0; turn < 2; turn++) {
@@ -124,14 +125,15 @@ try {
   fs.cpSync(staticRoot, path.join(publicRoot, "nested/viewer"), { recursive: true });
   fs.writeFileSync(path.join(publicRoot, "index.html"), `<!doctype html><html><head>
     <link rel="stylesheet" href="/app/consumer.css"><style>#viewer { height: 500px; }</style>
-    </head><body><button id="dispose">Dispose</button><button id="remount">Remount</button><button id="live">Live</button><button id="refuse">Refuse</button><button id="static">Static</button><button id="auto">Auto</button><button id="annotations">Annotations</button><div id="viewer"></div>
+    </head><body><button id="dispose">Dispose</button><button id="remount">Remount</button><button id="live">Live</button><button id="refuse">Refuse</button><button id="static">Static</button><button id="undeployed">Undeployed</button><button id="auto">Auto</button><button id="annotations">Annotations</button><div id="viewer"></div>
     <script type="module" src="/app/consumer.js"></script></body></html>`);
   fs.writeFileSync(path.join(publicRoot, "nested/index.html"), `<!doctype html><html><head>
     <link rel="stylesheet" href="./viewer/component.css"><script type="module" src="./viewer/component.mjs"></script>
     </head><body>
     <clab-topology id="first" title="First" view="split" theme="light" loading="eager"><pre>${yaml}</pre></clab-topology>
     <clab-topology id="second" title="Second" theme="dark" loading="eager"><pre>${yaml.replaceAll("client", "other")}</pre></clab-topology>
-    <clab-topology id="live" title="Live" layout="auto" inspector loading="eager" runtime-src="./runtime.json" runtime-interval="1"><pre>${yaml}</pre></clab-topology>
+    <clab-topology id="live" title="Live" layout="auto" inspector hover-cards loading="eager" runtime-src="./runtime.json" runtime-interval="1"><pre>${yaml}</pre></clab-topology>
+    <clab-topology id="undeployed" title="Not deployed" inspector loading="eager" runtime-src="./undeployed.json" runtime-interval="1"><pre>${yaml}</pre></clab-topology>
     <clab-topology id="unusable" title="Unusable state" loading="eager" runtime-src="./unusable.json" runtime-interval="1"><pre>${yaml}</pre></clab-topology>
     <clab-topology id="bridged" title="Bridged" inspector loading="eager" runtime-src="./bridged.json" runtime-interval="1"><pre>${bridgedYaml}</pre></clab-topology>
     <clab-topology id="colored" title="Colored" loading="eager" style="--clab-edge: #8b7aa8"><pre>${yaml}</pre></clab-topology>
@@ -142,6 +144,8 @@ try {
     </body></html>`);
   fs.writeFileSync(path.join(publicRoot, "nested/runtime.json"), JSON.stringify(runtime));
   fs.writeFileSync(path.join(publicRoot, "nested/bridged.json"), JSON.stringify(bridgedRuntime));
+  // A source says that its lab is not deployed with null.
+  fs.writeFileSync(path.join(publicRoot, "nested/undeployed.json"), "null");
   for (const name of ["source", "lazy"]) fs.writeFileSync(path.join(publicRoot, `nested/${name}.json`), JSON.stringify(linkRuntime("up")));
   // What "containerlab inspect" prints is not the state the viewer reads.
   fs.writeFileSync(path.join(publicRoot, "nested/unusable.json"), JSON.stringify({ external: [{ name: "clab-external-client", state: "running" }] }));
@@ -192,8 +196,20 @@ try {
   await page.getByRole("button", { name: "Refuse", exact: true }).click();
   await expect(page.locator("body")).toHaveAttribute("data-refused", "2");
   await expect(page.locator(".topology-node-runtime-badge")).toHaveCount(1);
+  // The card of a node tells its state; its code is fetched once the pointer rests on a node.
+  await page.locator('.react-flow__node[data-id="client"]').hover();
+  await expect(page.getByTestId("node-hover-card-state")).toHaveAttribute("data-state", "stopped");
+  await page.mouse.move(0, 0);
+  await expect(page.getByTestId("node-hover-card")).toHaveCount(0);
+  // A lab that is known not to be deployed shows so on every node; one of an unknown state shows nothing.
+  await page.getByRole("button", { name: "Undeployed", exact: true }).click();
+  await expect(page.locator(".topology-node-runtime-badge.state-undeployed")).toHaveCount(2);
   await page.getByRole("button", { name: "Static", exact: true }).click();
   await expect(page.locator(".topology-node-runtime-badge")).toHaveCount(0);
+  await page.locator('.react-flow__node[data-id="client"]').hover();
+  await expect(page.getByTestId("node-hover-card-kind")).toHaveText("linux");
+  await expect(page.getByTestId("node-hover-card-state")).toHaveCount(0);
+  await page.mouse.move(0, 0);
 
   // The auto layout is fetched on demand; it stacks a lab of two nodes in one column.
   await page.getByRole("button", { name: "Auto", exact: true }).click();
@@ -213,8 +229,8 @@ try {
   await expect(page.getByText("Packet walk", { exact: true })).toBeVisible();
 
   await page.goto(`${url}/nested/`);
-  // A state source the viewer cannot use leaves the topology drawn, as not deployed.
-  for (const id of ["first", "second", "live", "unusable", "bridged", "colored", "hanging"]) {
+  // A state source the viewer cannot use leaves the topology drawn, without a state.
+  for (const id of ["first", "second", "live", "undeployed", "unusable", "bridged", "colored", "hanging"]) {
     await expect(page.locator(`#${id}`)).toHaveAttribute("data-loaded", "true");
     await expect(page.frameLocator(`#${id} iframe`).locator(".react-flow__node-topology-node")).toHaveCount(2);
   }
@@ -231,13 +247,35 @@ try {
   await expect(page.frameLocator("#live iframe").locator(".topology-node-runtime-badge")).toHaveCount(1);
   await page.locator("#live select").selectOption("server");
   await expect(page.locator("#live .clab-node-detail")).toHaveText("linux · alpine:3.23 · running · 172.20.20.3");
+  // With hover-cards the card of a node shows what the inspector tells about it.
+  await page.frameLocator("#live iframe").locator('.react-flow__node[data-id="server"]').hover();
+  await expect(page.frameLocator("#live iframe").getByTestId("node-hover-card-state")).toHaveAttribute("data-state", "ready");
+  await expect(page.frameLocator("#live iframe").getByTestId("node-hover-card-ipv4")).toHaveText("172.20.20.3");
+  await page.mouse.move(0, 0);
+  // A source that answers null says that its lab is not deployed, and every node shows so.
+  await expect(page.locator("#undeployed")).not.toHaveAttribute("data-live");
+  await expect(page.locator("#undeployed .clab-counts")).toHaveText("2 nodes · 1 links · not deployed");
+  await expect(page.frameLocator("#undeployed iframe").locator(".topology-node-runtime-badge.state-undeployed")).toHaveCount(2);
+  await page.locator("#undeployed select").selectOption("server");
+  await expect(page.locator("#undeployed .clab-node-detail")).toHaveText("linux · alpine:3.23 · not deployed");
+  // Without hover-cards no card shows.
+  await page.frameLocator("#undeployed iframe").locator('.react-flow__node[data-id="client"]').hover();
+  await page.waitForTimeout(800);
+  await expect(page.frameLocator("#undeployed iframe").getByTestId("node-hover-card")).toHaveCount(0);
+  await page.mouse.move(0, 0);
   await expect(page.locator("#second")).not.toHaveAttribute("data-live");
   await expect(page.locator("#unusable")).not.toHaveAttribute("data-live");
   await expect(page.locator("#unusable .clab-counts")).toHaveText("2 nodes · 1 links");
+  await expect(page.frameLocator("#unusable iframe").locator(".topology-node-runtime-badge")).toHaveCount(0);
   await page.evaluate(state => document.getElementById("second").setRuntime(state), { nodes: [{ name: "other", state: "running" }, { name: "server", state: "running" }] });
   await expect(page.locator("#second .clab-counts")).toHaveText("2 nodes · 1 links · 2 of 2 running");
+  // The page says that the lab is not deployed with null, and that it does not know with nothing.
   await page.evaluate(() => document.getElementById("second").setRuntime(null));
+  await expect(page.locator("#second .clab-counts")).toHaveText("2 nodes · 1 links · not deployed");
+  await expect(page.frameLocator("#second iframe").locator(".topology-node-runtime-badge.state-undeployed")).toHaveCount(2);
+  await page.evaluate(() => document.getElementById("second").setRuntime());
   await expect(page.locator("#second .clab-counts")).toHaveText("2 nodes · 1 links");
+  await expect(page.frameLocator("#second iframe").locator(".topology-node-runtime-badge")).toHaveCount(0);
 
   // A topology that cannot be drawn takes its state off the page, and no later state brings it back.
   const pushed = { nodes: [{ name: "other", state: "running" }, { name: "server", state: "running" }] };
@@ -268,7 +306,7 @@ try {
   await expect(link).toHaveCSS("stroke", "rgb(0, 223, 43)");
   await page.evaluate(state => document.getElementById("colored").setRuntime(state), linkRuntime("down"));
   await expect(link).toHaveCSS("stroke", "rgb(223, 43, 0)");
-  await page.evaluate(() => document.getElementById("colored").setRuntime(null));
+  await page.evaluate(() => document.getElementById("colored").setRuntime());
   await expect(link).toHaveCSS("stroke", "rgb(139, 122, 168)");
 
   // Without a viewer nobody is shown the state, so nobody asks for it: not an element that only

@@ -35,9 +35,10 @@ class TopologyTests(unittest.TestCase):
             self.assertIn('annotations="{&quot;nodeAnnotations&quot;: []}"', html)
 
     def test_link_style_and_hover_pass_through(self):
-        html = self.render('```clab link-style="elbow" link-hover="true"\n' + SOURCE + '```')
+        html = self.render('```clab link-style="elbow" link-hover="true" hover-cards="true"\n' + SOURCE + '```')
         self.assertIn('link-style="elbow"', html)
         self.assertIn('link-hover="true"', html)
+        self.assertIn('hover-cards="true"', html)
 
     def test_link_curvature_passes_through(self):
         html = self.render('```clab link-style="curve" link-curvature="0.8"\n' + SOURCE + '```')
@@ -65,6 +66,7 @@ class TopologyTests(unittest.TestCase):
             '```clab link-style="curvy"\n' + SOURCE + '```',
             '```clab layout="radial"\n' + SOURCE + '```',
             '```clab link-hover="sometimes"\n' + SOURCE + '```',
+            '```clab hover-cards="sometimes"\n' + SOURCE + '```',
             '```clab fit-padding="NaN"\n' + SOURCE + '```',
             '```clab fit-padding="3"\n' + SOURCE + '```',
             '```clab link-curvature="NaN"\n' + SOURCE + '```',

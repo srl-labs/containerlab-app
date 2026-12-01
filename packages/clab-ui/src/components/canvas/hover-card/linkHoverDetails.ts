@@ -17,6 +17,8 @@ export interface LinkHoverEndpoint {
 
 export type LinkHoverState = "up" | "down" | "unknown";
 
+export const LINK_STATE_LABELS: Record<LinkHoverState, string> = { up: "Up", down: "Down", unknown: "Unknown" };
+
 interface LinkLike {
   source: string;
   target: string;

@@ -17,6 +17,7 @@ export function resolveViewerOptions(options: ViewerOptions = {}, borderless = f
     nodeLabels: options.nodeLabels ?? true,
     layout: options.layout ?? "force",
     linkHover: options.linkHover ?? false,
+    hoverCards: options.hoverCards ?? false,
     zoomOnScroll: options.zoomOnScroll ?? true,
     panOnDrag: options.panOnDrag ?? true,
     fitPadding: Number.isFinite(fitPadding) ? Math.min(2, Math.max(0, fitPadding)) : 0.25
@@ -47,7 +48,7 @@ export function isViewerOptions(value: unknown): value is ViewerOptions | undefi
   if (value === undefined) return true;
   if (!isRecord(value)) return false;
   const options = value;
-  for (const key of ["controls", "transparent", "nodeLabels", "linkHover", "zoomOnScroll", "panOnDrag"]) {
+  for (const key of ["controls", "transparent", "nodeLabels", "linkHover", "hoverCards", "zoomOnScroll", "panOnDrag"]) {
     if (options[key] !== undefined && typeof options[key] !== "boolean") return false;
   }
   for (const [key, choices] of Object.entries(CHOICES)) {

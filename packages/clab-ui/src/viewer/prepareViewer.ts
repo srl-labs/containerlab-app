@@ -65,12 +65,19 @@ function placeUnsavedNodes<T extends { id: string; type?: string; position: { x:
   });
 }
 
+/** What is known of the lab: it runs, it is not deployed, or nobody said. */
+function deploymentStateOf(runtime: ViewerRuntime | null | undefined): TopologySnapshot["deploymentState"] {
+  if (runtime === undefined) return "unknown";
+  return runtime === null ? "undeployed" : "deployed";
+}
+
 /**
  * The same graph parser and legacy graph labels as the editor, with no host or file I/O.
  * With a runtime the lab counts as deployed: nodes carry their state and links that of their ends.
+ * With null it is known not to be deployed, and without one its state is not known.
  */
-export function prepareViewer(yaml: string, annotationsSource?: string, runtime?: ViewerRuntime) {
-  if (runtime !== undefined && !isViewerRuntime(runtime)) {
+export function prepareViewer(yaml: string, annotationsSource?: string, runtime?: ViewerRuntime | null) {
+  if (runtime !== undefined && runtime !== null && !isViewerRuntime(runtime)) {
     throw new Error("The lab state must be an object with a nodes list, each node with a name and a state");
   }
   const { topology, description } = parseViewerSource(yaml);
@@ -115,7 +122,7 @@ export function prepareViewer(yaml: string, annotationsSource?: string, runtime?
     annotationsContent: annotationsSource ?? "{}",
     labName: parsed.labName,
     mode: "view",
-    deploymentState: runtime ? "deployed" : "undeployed",
+    deploymentState: deploymentStateOf(runtime),
     canUndo: false,
     canRedo: false
   };

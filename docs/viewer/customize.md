@@ -231,6 +231,7 @@ Boxed nodes with a low-opacity fill, a light border, and a background blur, plac
 | Telemetry style | `viewerSettings.style: "telemetry-style"` | Studio, **Telemetry style** |
 | Elbow links | `viewerSettings.linkStyle: "elbow"`, or `link-style="elbow"` on the code block | Dual-homed hosts |
 | Link highlighting | `link-hover="true"` highlights a hovered link and both of its nodes | Dual-homed hosts |
+| Details on hover | `hover-cards="true"` shows a card with the kind and image of a node, or the ends of a link | [Component reference](reference.md#markdown-options) |
 | Interface names along links | Elbow links with `link-labels="show-all"` | Branch office |
 | Canvas colors | CSS color tokens, a fixed theme, and a grid | Studio, **Colors** |
 | Presentation | Borderless figure, explorer, or split view with the YAML source | Studio, **Frame** |

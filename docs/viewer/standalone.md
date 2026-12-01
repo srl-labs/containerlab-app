@@ -49,7 +49,7 @@ Without annotations, the viewer lays out the topology on its own. Set `layout="a
 
 ## A running lab
 
-The viewer needs no deployed lab, but it can show one. Point `runtime-src` at the state of the lab, or push it with `setRuntime`, and stopped nodes and links that are down stand out. See [live state](reference.md#live-state).
+The viewer needs no deployed lab, but it can show one. Point `runtime-src` at the state of the lab, or push it with `setRuntime`, and stopped nodes and links that are down stand out; a lab that is not deployed shows so on every node. See [live state](reference.md#live-state).
 
 <div class="next" markdown>
 [:lucide-arrow-right: Use it in Zensical](index.md)

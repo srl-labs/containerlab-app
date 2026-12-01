@@ -59,8 +59,8 @@ html[data-clab-theme="light"] {
   font-size: 13px !important;
   letter-spacing: .01em;
 }
-/* Node states show only once the host gives the state of a deployed lab; the canvas asks for
- * no badge otherwise. Starting and unhealthy nodes look as they do in the editor (global.css). */
+/* Node states show only once the host tells the state of the lab; the canvas asks for no badge
+ * otherwise. Starting and unhealthy nodes look as they do in the editor (global.css). */
 @keyframes clab-node-booting {
   0%, 100% { opacity: 1; }
   50% { opacity: .35; }
@@ -68,6 +68,36 @@ html[data-clab-theme="light"] {
 .react-flow__node .node-booting { animation: clab-node-booting 1.8s ease-in-out infinite; }
 .react-flow__node .node-unhealthy { box-shadow: 0 0 0 2px #ea580c, 0 0 10px 2px rgba(234, 88, 12, .55); }
 .react-flow__node:focus-visible { outline: 2px solid #51b6e8; outline-offset: 6px; border-radius: 8px; }
+/* The hover card takes the colors of the canvas, and a dot in the color of the badge of its state. */
+.clab-viewer-hover-card {
+  position: fixed;
+  z-index: 1300;
+  width: 260px;
+  padding: 10px;
+  pointer-events: none;
+  border: 1px solid var(--viewer-border, var(--vscode-panel-border));
+  border-radius: 8px;
+  background: var(--viewer-surface, var(--vscode-sideBar-background));
+  color: var(--viewer-foreground, var(--vscode-editor-foreground));
+  box-shadow: 0 6px 24px #00000033;
+  font: 400 12px/1.5 var(--viewer-font, system-ui, sans-serif);
+}
+.clab-viewer-hover-card[data-testid="link-hover-card"] { width: 320px; }
+.clab-viewer-hover-card-title { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.clab-viewer-hover-card-name { flex: 1; min-width: 0; overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.clab-viewer-hover-card-state { display: flex; flex-shrink: 0; align-items: center; gap: 5px; opacity: .8; }
+.clab-viewer-hover-card-state::before { width: 8px; height: 8px; border-radius: 50%; background: #94a3b8; content: ""; }
+.clab-viewer-hover-card-state[data-state="ready"]::before, .clab-viewer-hover-card-state[data-state="up"]::before { background: #22c55e; }
+.clab-viewer-hover-card-state[data-state="starting"]::before, .clab-viewer-hover-card-state[data-state="stopping"]::before { background: #0ea5e9; }
+.clab-viewer-hover-card-state[data-state="unhealthy"]::before { background: #ea580c; }
+.clab-viewer-hover-card-state[data-state="paused"]::before { background: #f59e0b; }
+.clab-viewer-hover-card-state[data-state="stopped"]::before, .clab-viewer-hover-card-state[data-state="down"]::before { background: #ef4444; }
+.clab-viewer-hover-card-state[data-state="undeployed"]::before { background: #64748b; }
+.clab-viewer-hover-card dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; margin: 0; }
+.clab-viewer-hover-card dl.clab-viewer-hover-card-ends { grid-template-columns: auto repeat(2, minmax(0, 1fr)); }
+.clab-viewer-hover-card dt { opacity: .65; }
+.clab-viewer-hover-card dd { min-width: 0; margin: 0; overflow: hidden; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.clab-viewer-hover-card-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 html[data-clab-selected] .react-flow__node.clab-viewer-selected {
   filter: drop-shadow(0 0 9px #48bce077);
 }

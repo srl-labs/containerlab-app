@@ -13,10 +13,10 @@ import { mountViewer, setViewerRuntime, viewerNodeStates } from "./mountViewer";
 // The host page sends the topology over postMessage; we render it read-only. A handshake is used so
 // the host knows when to send: on load we post "clab-viewer:ready", then await "clab-viewer:render".
 //
-// Message in:  { type: "clab-viewer:render", yaml: string, annotations?: string, theme?: "light"|"dark", borderless?: boolean, runtime?: ViewerRuntime }
-// Message in:  { type: "clab-viewer:runtime", runtime?: ViewerRuntime } replaces the state of the deployed lab, or clears it
+// Message in:  { type: "clab-viewer:render", yaml: string, annotations?: string, theme?: "light"|"dark", borderless?: boolean, runtime?: ViewerRuntime | null }
+// Message in:  { type: "clab-viewer:runtime", runtime?: ViewerRuntime | null } replaces the state of the lab: null for a lab that is not deployed, nothing when it is not known
 // Message out: { type: "clab-viewer:ready" }
-// Message out: { type: "clab-viewer:state", deployed: boolean, nodes: [...] } after the topology or its state is drawn
+// Message out: { type: "clab-viewer:state", deployed: boolean, deployment: "deployed"|"undeployed"|"unknown", nodes: [...] } after the topology or its state is drawn
 //
 // For direct embedding/tests, set window.__CLAB_VIEWER__ = { yaml, annotations, theme } before load.
 // For iframe embedding, any parent origin is allowed by default. Restrict it with either
@@ -43,14 +43,15 @@ interface ViewerWindow extends Window {
 let runtimeIgnored = false;
 
 /**
- * The state of the deployed lab a host gave, or none. A lab that is not deployed has no state;
- * a host may say so with null. The state often comes from a URL, so one that cannot be used is
- * named in the console and left out instead of failing the topology. A host asks its source
- * again and again: the console names it once, until a state that can be used arrives.
+ * The state of the lab a host gave: that of the deployed lab, null for a lab the host says is
+ * not deployed, or none when the host does not know. The state often comes from a URL, so one
+ * that cannot be used is named in the console and left out instead of failing the topology. A
+ * host asks its source again and again: the console names it once, until a state that can be
+ * used arrives.
  */
-function usableRuntime(value: unknown): ViewerRuntime | undefined {
-  if (value === undefined || value === null) return undefined;
-  if (isViewerRuntime(value)) {
+function usableRuntime(value: unknown): ViewerRuntime | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || isViewerRuntime(value)) {
     runtimeIgnored = false;
     return value;
   }
@@ -137,7 +138,7 @@ function sendState(): void {
   send({ type: "clab-viewer:state", ...viewerNodeStates() });
 }
 
-/** Replaces the state of the deployed lab, or clears it when there is none that can be used. */
+/** Replaces the state of the lab, or clears it when there is none that can be used. */
 function applyRuntime(runtime: unknown): void {
   try {
     setViewerRuntime(usableRuntime(runtime));

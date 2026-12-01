@@ -22,6 +22,7 @@ Use a `clab` code fence at the top level of a Markdown page. Option values conta
 | `link-style` | Saved annotations, otherwise `straight` | `straight` lines, `elbow` links with right-angle bends, or `curve` links that turn smoothly; elbow and curve labels read along each link |
 | `link-curvature` | Saved annotations, otherwise `0.5` | How far `curve` links swing out, from `0.2` (almost diagonal) to `1` (a deep S) |
 | `link-hover` | `false` | Highlight a hovered link and both of its devices, and fade the other links |
+| `hover-cards` | `false` | Show a card with the details of the device or link the pointer rests on: kind and image, the ends of a link, and with a [lab state](#live-state) the state and the management addresses |
 | `zoom`, `pan` | `true` | Enable wheel/pinch zoom and dragging the canvas independently. Use `zoom="false"` to let the page scroll over the diagram. |
 | `fit-padding` | `0.25` | Space around the fitted graph, from `0` to `2` |
 | `layout` | `force` | How a topology without saved positions is laid out: a quick `force` layout, or `auto` for the layered layout of the apps, which loads on demand. A saved layout stays as it is; nodes added to the topology since are set below it |
@@ -119,7 +120,7 @@ Choose `transparent="false"` to use a custom canvas background with the borderle
 
 ## Live state
 
-The viewer draws a topology file. Give it the state of the deployed lab as well, and it shows which nodes run and which links are up, the way the apps do. The HTML element takes two more attributes, which the Markdown fence does not have:
+The viewer draws a topology file. Give it the state of the lab as well, and it shows whether the lab is deployed, which nodes run and which links are up, the way the apps do. The HTML element takes two more attributes, which the Markdown fence does not have:
 
 | Attribute | Default | Purpose |
 | --- | --- | --- |
@@ -158,10 +159,13 @@ With a state the lab counts as deployed:
 - A node the state does not list shows as stopped.
 - A link turns green when the interfaces at both of its ends are `up`, and red when one is not. Without the interfaces of both ends it keeps its color.
 - The footer counts the running nodes, and the inspector adds the state and the management address of the selected node. A bridge is no container: it has no state and is not counted.
+- With `hover-cards`, the card of a node tells its state and management addresses, and the card of a link the state of its ends.
 
-A source that answers `null`, fails to answer, takes more than 10 seconds, or answers something else than this list clears the state: the lab is shown as not deployed, and the topology is drawn all the same. `null` is also the answer to give for a lab that is not deployed.
+A source that answers `null` says that the lab is not deployed. Every node then gets the grey badge the apps give the nodes of a lab that is not deployed, the footer and the inspector say so, and so do the hover cards.
 
-To push the state instead, for example from a WebSocket, call `setRuntime` on the element once it is defined. Pass `null` for a lab that is not deployed.
+A source that fails to answer, takes more than 10 seconds, or answers something else than this list or `null` says nothing about the lab: the topology is drawn without a state, as it is without a source.
+
+To push the state instead, for example from a WebSocket, call `setRuntime` on the element once it is defined. Pass `null` for a lab that is not deployed, and nothing when its state is not known.
 
 ```js
 await customElements.whenDefined("clab-topology");
@@ -203,6 +207,7 @@ frame.contentWindow.postMessage({
     linkStyle: "elbow", // "straight", "elbow", or "curve"
     linkCurvature: 0.5, // curve links only, from 0.2 to 1
     linkHover: true,
+    hoverCards: true,
     layout: "auto", // "force" or "auto", for a topology without saved positions
     zoomOnScroll: false,
     panOnDrag: true,
@@ -217,10 +222,10 @@ frame.contentWindow.postMessage({
 | `clab-viewer:loaded` | Viewer → parent | Returns node metadata, YAML line ranges, and link count after the fitted graph is painted |
 | `clab-viewer:select` | Viewer → parent | Selected `id`, or `null` when cleared |
 | `clab-viewer:error` | Viewer → parent | Parse or initialization error `message` |
-| `clab-viewer:state` | Viewer → parent | After the topology or its state is drawn: `deployed`, and for a deployed lab the `nodes` with their `id`, `state`, `status`, `ipv4Address` and `ipv6Address` |
+| `clab-viewer:state` | Viewer → parent | After the topology or its state is drawn: `deployed`, `deployment` (`deployed`, `undeployed`, or `unknown` without a state), and for a deployed lab the `nodes` with their `id`, `state`, `status`, `ipv4Address` and `ipv6Address` |
 | `clab-viewer:theme` | Parent → viewer | Update `theme` without remounting |
-| `clab-viewer:runtime` | Parent → viewer | Replace the state of the deployed lab with `runtime`, or clear it with `null`, without remounting |
+| `clab-viewer:runtime` | Parent → viewer | Replace the state of the lab with `runtime` without remounting: `null` for a lab that is not deployed, no `runtime` to clear it |
 | `clab-viewer:fit` | Parent → viewer | Fit all nodes in the viewport |
 | `clab-viewer:focus` | Parent → viewer | Inspect and focus a node by `id` |
 
-JavaScript consumers can import `mountViewer` from `@containerlab/clab-viewer` and its stylesheet from `@containerlab/clab-viewer/styles.css`. Give the mount container a height. Its `viewerOptions` accepts the options above plus an `onNodeSelect` callback; top-level `onReady` receives the topology description after painting, and `onError` handles rendering errors. `borderless` and `runtime`, the state of the deployed lab, are top-level options. The returned handle's `setRuntime()` shows a new state, or none when called without one. Call its `unmount()` during cleanup or before replacing the topology. Since direct mounts share stores, use the HTML component or standalone iframe for multiple independent viewers on one page. The package bundles React and does not require it in the host application.
+JavaScript consumers can import `mountViewer` from `@containerlab/clab-viewer` and its stylesheet from `@containerlab/clab-viewer/styles.css`. Give the mount container a height. Its `viewerOptions` accepts the options above plus an `onNodeSelect` callback; top-level `onReady` receives the topology description after painting, and `onError` handles rendering errors. `borderless` and `runtime`, the state of the deployed lab or `null` for a lab that is not deployed, are top-level options. The returned handle's `setRuntime()` shows a new state, or none when called without one. Call its `unmount()` during cleanup or before replacing the topology. Since direct mounts share stores, use the HTML component or standalone iframe for multiple independent viewers on one page. The package bundles React and does not require it in the host application.

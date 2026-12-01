@@ -27,9 +27,12 @@ function lockNodes(): void {
   useGraphStore.getState().setNodes(nodes => nodes.map(node => ({ ...node, draggable: false, connectable: false, deletable: false })));
 }
 
-/** Node states only show for a deployed lab; a lab without a state keeps its documentation look. */
-function showRuntimeBadges(deployed: boolean): void {
-  useCanvasStore.setState(state => ({ nodeRenderConfig: { ...state.nodeRenderConfig, suppressRuntimeBadges: !deployed } }));
+/**
+ * Node states only show for a lab whose state is known, deployed or not; a lab nobody tells
+ * the state of keeps its documentation look.
+ */
+function showRuntimeBadges(stateKnown: boolean): void {
+  useCanvasStore.setState(state => ({ nodeRenderConfig: { ...state.nodeRenderConfig, suppressRuntimeBadges: !stateKnown } }));
 }
 
 /**
@@ -61,10 +64,11 @@ async function applyAutoLayout(isCurrent: () => boolean): Promise<void> {
 }
 
 /**
- * Shows a new state of the deployed lab, or none, on the mounted topology. Positions, the
- * viewport and the selection stay; only what the state decides is replaced.
+ * Shows a new state of the lab on the mounted topology: that of the deployed lab, null for a lab
+ * that is not deployed, or none. Positions, the viewport and the selection stay; only what the
+ * state decides is replaced.
  */
-export function setViewerRuntime(runtime?: ViewerRuntime): void {
+export function setViewerRuntime(runtime?: ViewerRuntime | null): void {
   if (mounted === null) return;
   const serialized = runtime === undefined ? undefined : JSON.stringify(runtime);
   if (serialized === mounted.runtime) return;
@@ -86,11 +90,15 @@ export function setViewerRuntime(runtime?: ViewerRuntime): void {
   showRuntimeBadges(runtime !== undefined);
 }
 
-/** The state the canvas shows for each node of a deployed lab, matched to the topology by the parser. */
-export function viewerNodeStates(): { deployed: boolean; nodes: Record<string, string>[] } {
+/**
+ * What the canvas shows of the lab: whether it is deployed, not deployed or of an unknown state,
+ * and for a deployed lab the state of each node, matched to the topology by the parser.
+ */
+export function viewerNodeStates(): { deployed: boolean; deployment: "deployed" | "undeployed" | "unknown"; nodes: Record<string, string>[] } {
   // The stores keep the last topology after its viewer is gone; that one is on no canvas.
-  const deployed = mounted !== null && useTopoViewerStore.getState().deploymentState === "deployed";
-  if (!deployed) return { deployed, nodes: [] };
+  const deployment = mounted === null ? "unknown" : useTopoViewerStore.getState().deploymentState;
+  const deployed = deployment === "deployed";
+  if (!deployed) return { deployed, deployment, nodes: [] };
   const text = (value: unknown): string => (typeof value === "string" ? value : "");
   const nodes = useGraphStore.getState().nodes.filter(node => node.type === "topology-node").map(node => {
     const extraData = getRecordUnknown(getRecordUnknown(node.data)?.extraData);
@@ -102,7 +110,7 @@ export function viewerNodeStates(): { deployed: boolean; nodes: Record<string, s
       ipv6Address: text(extraData?.mgmtIpv6Address)
     };
   });
-  return { deployed, nodes };
+  return { deployed, deployment, nodes };
 }
 
 // Reuse the editor's parser, saved-layout normalization, and renderers without starting the

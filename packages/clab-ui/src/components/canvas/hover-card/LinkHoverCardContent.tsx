@@ -12,11 +12,13 @@ import { TRAFFIC_LEGEND } from "../../panels/trafficChartSeries";
 import { CardTitle, Label, RowGrid, Value } from "./HoverCardParts";
 import {
   formatPacketRate,
+  LINK_STATE_LABELS,
   linkHoverEndpoints,
   linkHoverState,
   type LinkHoverEndpoint,
   type LinkHoverState
 } from "./linkHoverDetails";
+import { NOT_DEPLOYED_LABEL } from "./nodeHoverState";
 
 const LazyTrafficChart = React.lazy(async () => {
   const module = await import("../../panels/TrafficChart");
@@ -24,8 +26,6 @@ const LazyTrafficChart = React.lazy(async () => {
 });
 // The link panel's chart in as little room as it reads well in.
 const CHART_HEIGHT = 96;
-
-const STATE_LABELS: Record<LinkHoverState, string> = { up: "Up", down: "Down", unknown: "Unknown" };
 
 function stateColor(state: LinkHoverState | undefined): string {
   if (state === "up") return "success.main";
@@ -114,7 +114,7 @@ export function LinkHoverCardContent({ edgeId }: { edgeId: string }) {
     <>
       <CardTitle
         title={`${ends[0].node} ⟷ ${ends[1].node}`}
-        state={state ? STATE_LABELS[state] : "Not deployed"}
+        state={state ? LINK_STATE_LABELS[state] : NOT_DEPLOYED_LABEL}
         stateValue={state ?? "undeployed"}
         stateColor={stateColor(state)}
         stateTestId="link-hover-card-state"

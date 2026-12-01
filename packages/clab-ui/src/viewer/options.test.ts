@@ -10,6 +10,13 @@ test("nodes without positions use the force layout unless the auto layout is ask
   assert.ok(!isViewerOptions({ layout: "radial" }));
 });
 
+test("hover cards show only when asked for", () => {
+  assert.equal(resolveViewerOptions().hoverCards, false);
+  assert.equal(resolveViewerOptions({ hoverCards: true }).hoverCards, true);
+  assert.ok(isViewerOptions({ hoverCards: true }));
+  assert.ok(!isViewerOptions({ hoverCards: "true" }));
+});
+
 test("a runtime is a list of named nodes with a state", () => {
   assert.ok(isViewerRuntime({ nodes: [] }));
   assert.ok(isViewerRuntime({ nodes: [{ name: "a", state: "running" }] }));
