@@ -24,7 +24,7 @@ Use a `clab` code fence at the top level of a Markdown page. Option values conta
 | `link-hover` | `false` | Highlight a hovered link and both of its devices, and fade the other links |
 | `zoom`, `pan` | `true` | Enable wheel/pinch zoom and dragging the canvas independently. Use `zoom="false"` to let the page scroll over the diagram. |
 | `fit-padding` | `0.25` | Space around the fitted graph, from `0` to `2` |
-| `layout` | `force` | Where nodes without a saved position go: a quick `force` layout, or `auto` for the layered layout of the apps, which loads on demand |
+| `layout` | `force` | How a topology without saved positions is laid out: a quick `force` layout, or `auto` for the layered layout of the apps, which loads on demand. A saved layout stays as it is; nodes added to the topology since are set below it |
 | `loading` | `lazy` | Start near the viewport; use `eager` for the main diagram at the top of a page |
 | `height` | `460` | Panel height in pixels, from 240 to 1000 |
 | `filename` | File basename or `topology.clab.yml` | Name used when downloading |
@@ -96,7 +96,7 @@ Set CSS custom properties on the element or a selector matching it. The componen
 | `--clab-raised` | Toolbar and controls surface |
 | `--clab-text`, `--clab-muted` | Primary and secondary text |
 | `--clab-accent` | Active controls and focus outline |
-| `--clab-edge` | Optional link color |
+| `--clab-edge` | Optional link color; a link that shows its [state](#live-state) keeps the color of that state |
 | `--clab-border` | Component separators |
 | `--clab-font` | Component and node label font; use a system font for the fastest start |
 | `--clab-radius`, `--clab-shadow` | Frame shape and shadow |
@@ -123,7 +123,7 @@ The viewer draws a topology file. Give it the state of the deployed lab as well,
 
 | Attribute | Default | Purpose |
 | --- | --- | --- |
-| `runtime-src` | None | URL of the lab state as JSON; the element asks for it again and again while the page is visible |
+| `runtime-src` | None | URL of the lab state as JSON; once its viewer is loaded, the element asks for it again and again while the page is visible |
 | `runtime-interval` | `5` | Seconds between two requests, at least `1` |
 
 ```html
@@ -132,7 +132,7 @@ The viewer draws a topology file. Give it the state of the deployed lab as well,
 </clab-topology>
 ```
 
-The state is a list of nodes. A `name` is the node name from the topology or the name of its container, and `state` is the container state. The other fields are optional:
+The state is a list of nodes. A `name` is the node name from the topology or the name of its container, and `state` is the container state. The other fields are optional; leave them out or set them to `null`:
 
 ```json
 {
@@ -150,14 +150,16 @@ The state is a list of nodes. A `name` is the node name from the topology or the
 }
 ```
 
+A container name is matched to its node by the lab name in the topology file. A lab that runs under another name, deployed with `--name` or named from an environment variable, is matched by the node name its containers end with. A distributed SR-SIM node takes its state from the containers of its components, `<node>-<slot>`.
+
 With a state the lab counts as deployed:
 
 - A running node looks as it does without a state. A stopped or paused node dims and gets a badge, a node that starts pulses, and an unhealthy one gets an orange outline. `status` tells a starting or unhealthy node, in the words Docker uses.
 - A node the state does not list shows as stopped.
 - A link turns green when the interfaces at both of its ends are `up`, and red when one is not. Without the interfaces of both ends it keeps its color.
-- The footer counts the running nodes, and the inspector adds the state and the management address of the selected node.
+- The footer counts the running nodes, and the inspector adds the state and the management address of the selected node. A bridge is no container: it has no state and is not counted.
 
-A source that answers `null`, fails to answer, or answers something else than this list clears the state: the lab is shown as not deployed, and the topology is drawn all the same. `null` is also the answer to give for a lab that is not deployed.
+A source that answers `null`, fails to answer, takes more than 10 seconds, or answers something else than this list clears the state: the lab is shown as not deployed, and the topology is drawn all the same. `null` is also the answer to give for a lab that is not deployed.
 
 To push the state instead, for example from a WebSocket, call `setRuntime` on the element once it is defined. Pass `null` for a lab that is not deployed.
 
@@ -201,7 +203,7 @@ frame.contentWindow.postMessage({
     linkStyle: "elbow", // "straight", "elbow", or "curve"
     linkCurvature: 0.5, // curve links only, from 0.2 to 1
     linkHover: true,
-    layout: "auto", // "force" or "auto", for nodes without a saved position
+    layout: "auto", // "force" or "auto", for a topology without saved positions
     zoomOnScroll: false,
     panOnDrag: true,
     fitPadding: 0.15,

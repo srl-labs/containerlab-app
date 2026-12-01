@@ -79,6 +79,108 @@ test("a lab whose name is not text still gets the state of its nodes", () => {
   assert.equal((snapshot.nodes[0].data as { state?: string }).state, "running");
 });
 
+type NodeData = { state?: string; extraData?: Record<string, unknown> };
+const nodeData = (snapshot: ReturnType<typeof prepareViewer>["snapshot"], id: string): NodeData =>
+  snapshot.nodes.find(candidate => candidate.id === id)?.data as NodeData;
+
+test("a state with null for the values it does not have is read like one that leaves them out", () => {
+  const yaml = "name: nulls\ntopology:\n  nodes: {a: {kind: linux}, b: {kind: linux}}\n  links:\n    - endpoints: [a:eth1, b:eth1]\n";
+  const { snapshot } = prepareViewer(yaml, undefined, {
+    nodes: [
+      { name: "a", state: "running", status: null, ipv4Address: null, ipv6Address: null, interfaces: null },
+      { name: "b", state: "running", interfaces: [{ name: "eth1", state: "up", alias: null }] }
+    ]
+  });
+  assert.equal(snapshot.deploymentState, "deployed");
+  assert.equal(nodeData(snapshot, "a").state, "running");
+  assert.equal(nodeData(snapshot, "a").extraData?.mgmtIpv4Address, "");
+  assert.equal(nodeData(snapshot, "b").state, "running");
+});
+
+test("containers of a lab that runs under another name than its file gives still find their nodes", () => {
+  const links = "  links:\n    - endpoints: [leaf1:eth1, spine-leaf1:eth1]\n";
+  const nodes = "  nodes: {leaf1: {kind: linux}, spine-leaf1: {kind: linux}}\n";
+  const runtime = (lab: string) => ({
+    nodes: [
+      { name: `clab-${lab}-leaf1`, state: "running", interfaces: [{ name: "eth1", state: "up" }] },
+      { name: `clab-${lab}-spine-leaf1`, state: "exited", interfaces: [{ name: "eth1", state: "up" }] }
+    ]
+  });
+  // A name read from the environment, and a lab deployed with --name.
+  for (const [name, lab] of [["${LAB:=demo}", "demo"], ["fixed", "other"]]) {
+    const { snapshot } = prepareViewer(`name: ${name}\ntopology:\n${nodes}${links}`, undefined, runtime(lab));
+    assert.equal(nodeData(snapshot, "leaf1").state, "running", name);
+    assert.equal(nodeData(snapshot, "spine-leaf1").state, "exited", "the longest node name a container ends with is its node");
+    assert.equal(snapshot.edges[0].data?.linkStatus, "up", name);
+  }
+});
+
+test("a container the lab name accounts for wins over one that only ends like the node", () => {
+  const yaml = "name: live\ntopology:\n  nodes: {a: {kind: linux}}\n";
+  const own = { name: "clab-live-a", state: "running" };
+  const other = { name: "clab-other-a", state: "exited" };
+  for (const nodes of [[own, other], [other, own]]) {
+    assert.equal(nodeData(prepareViewer(yaml, undefined, { nodes }).snapshot, "a").state, "running");
+  }
+});
+
+test("a distributed SR-SIM node takes its state from the containers of its components", () => {
+  const yaml = (name: string) => `name: ${name}
+topology:
+  nodes:
+    sr1:
+      kind: nokia_srsim
+      type: sr-7
+      components: [{slot: A}, {slot: 1}]
+    client: {kind: linux}
+  links:
+    - endpoints: ["sr1:1/1/c1/1", "client:eth1"]
+`;
+  const runtime = {
+    nodes: [
+      { name: "clab-dist-sr1-a", state: "running", ipv4Address: "172.20.20.5" },
+      // The line card holds the port; the link asks the node, not one of its containers.
+      { name: "clab-dist-sr1-1", state: "running", interfaces: [{ name: "e1-1-c1-1", state: "up" }] },
+      { name: "clab-dist-client", state: "running", interfaces: [{ name: "eth1", state: "up" }] }
+    ]
+  };
+  for (const name of ["dist", "${LAB:=dist}"]) {
+    const { snapshot } = prepareViewer(yaml(name), undefined, runtime);
+    assert.equal(nodeData(snapshot, "sr1").state, "running", name);
+    assert.equal(nodeData(snapshot, "client").state, "running", name);
+    assert.equal(snapshot.edges[0].data?.linkStatus, "up", name);
+  }
+});
+
+test("a bridge is no container: the canvas draws it as a network, without a state", () => {
+  const { snapshot } = prepareViewer(
+    "name: br\ntopology:\n  nodes: {a: {kind: linux}, br1: {kind: bridge}}\n  links:\n    - endpoints: [a:eth1, br1:eth1]\n",
+    undefined,
+    { nodes: [{ name: "a", state: "running" }] }
+  );
+  assert.equal(snapshot.nodes.find(node => node.id === "a")?.type, "topology-node");
+  assert.equal(snapshot.nodes.find(node => node.id === "br1")?.type, "network-node");
+});
+
+test("nodes a saved layout does not know are set below it, apart from each other", () => {
+  const yaml = "name: grown\ntopology:\n  nodes: {leaf1: {kind: linux}, leaf2: {kind: linux}, spine1: {kind: linux}, spine2: {kind: linux}, spine3: {kind: linux}}\n";
+  const annotations = JSON.stringify({
+    nodeAnnotations: [{ id: "leaf1", position: { x: 100, y: 200 } }, { id: "leaf2", position: { x: 300, y: 260 } }]
+  });
+  const { snapshot } = prepareViewer(yaml, annotations);
+  const position = (id: string) => snapshot.nodes.find(node => node.id === id)?.position;
+  assert.deepEqual(position("leaf1"), { x: 100, y: 200 });
+  assert.deepEqual(position("leaf2"), { x: 300, y: 260 });
+  const added = ["spine1", "spine2", "spine3"].map(position);
+  assert.equal(new Set(added.map(place => `${place?.x},${place?.y}`)).size, 3, "no two nodes share a place");
+  for (const place of added) {
+    assert.ok(place !== undefined && place.y > 260, "below the saved layout");
+    assert.ok(place.x >= 100 && place.x <= 300, "within its width");
+  }
+  // Without any saved position the nodes are left to the layout the viewer was asked for.
+  for (const node of prepareViewer(yaml).snapshot.nodes) assert.deepEqual(node.position, { x: 0, y: 0 });
+});
+
 test("a state that is not a list of named nodes fails with an actionable error", () => {
   const yaml = "topology: {nodes: {a: {kind: linux}}}";
   for (const runtime of [null, {}, { nodes: {} }, { nodes: [{ name: "a" }] }, { graphlive: [{ name: "clab-graphlive-a", state: "running" }] }]) {

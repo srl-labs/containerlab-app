@@ -39,15 +39,23 @@ interface ViewerWindow extends Window {
   __CLAB_VIEWER_ALLOWED_ORIGINS__?: string[];
 }
 
+/** Whether the console already names a state that cannot be used. */
+let runtimeIgnored = false;
+
 /**
  * The state of the deployed lab a host gave, or none. A lab that is not deployed has no state;
  * a host may say so with null. The state often comes from a URL, so one that cannot be used is
- * named in the console and left out instead of failing the topology.
+ * named in the console and left out instead of failing the topology. A host asks its source
+ * again and again: the console names it once, until a state that can be used arrives.
  */
 function usableRuntime(value: unknown): ViewerRuntime | undefined {
   if (value === undefined || value === null) return undefined;
-  if (isViewerRuntime(value)) return value;
-  console.warn("[clab-viewer] Ignoring a lab state that is not { nodes: [{ name, state, ... }] }.");
+  if (isViewerRuntime(value)) {
+    runtimeIgnored = false;
+    return value;
+  }
+  if (!runtimeIgnored) console.warn("[clab-viewer] Ignoring a lab state that is not { nodes: [{ name, state, ... }] }.");
+  runtimeIgnored = true;
   return undefined;
 }
 
@@ -149,7 +157,9 @@ function render(msg: Omit<RenderMessage, "type">): void {
     fitPadding = options.fitPadding;
     transparent = options.transparent;
     document.documentElement.dataset.clabBorderless = String(msg.borderless === true);
+    // A topology that cannot be drawn leaves no viewer behind to take the states that follow.
     root?.unmount();
+    root = null;
     flow = null;
     root = mountViewer(container as Element, {
       yaml: msg.yaml,
@@ -173,6 +183,8 @@ function render(msg: Omit<RenderMessage, "type">): void {
     setTheme(msg.theme ?? "dark");
   } catch (error) {
     renderError(error);
+    // The page may still show the state of the topology this one replaced.
+    sendState();
   }
 }
 

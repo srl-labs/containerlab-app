@@ -22,6 +22,8 @@ const theme = (element) => {
   return scheme ? (scheme === "slate" ? "dark" : "light") : (systemTheme.matches ? "dark" : "light");
 };
 const booleanOption = (element, name, fallback) => element.hasAttribute(name) ? element.getAttribute(name) !== "false" : fallback;
+/** A state source that takes longer than this to answer counts as one that does not answer. */
+const RUNTIME_TIMEOUT = 10000;
 
 export class ClabTopology extends HTMLElement {
   connectedCallback() {
@@ -60,7 +62,6 @@ export class ClabTopology extends HTMLElement {
       this.ensureViewer();
       this.observer.disconnect();
     }
-    this.followRuntime();
   }
 
   disconnectedCallback() {
@@ -71,6 +72,7 @@ export class ClabTopology extends HTMLElement {
     clearTimeout(this.loadTimeout);
     clearTimeout(this.copyTimeout);
     clearTimeout(this.runtimeTimeout);
+    this.following = false;
     instances.delete(this);
     // Instant navigation may restore the element. Start a fresh handshake on reconnect.
     this.frame?.remove();
@@ -161,22 +163,35 @@ export class ClabTopology extends HTMLElement {
     if (this.ready) this.send({ type: "clab-viewer:runtime", runtime: this.runtime });
   }
 
-  /** Keep the state current from the URL in `runtime-src`, asked every `runtime-interval` seconds. */
+  /**
+   * Keep the state current from the URL in `runtime-src`, asked every `runtime-interval` seconds.
+   * The viewer draws the state and tells the panels what it shows, so nothing is asked before
+   * there is one: not for an element still out of view, nor for one that only shows its YAML.
+   */
   followRuntime() {
     const source = this.getAttribute("runtime-src");
-    if (!source) return;
+    if (!source || !this.frame || this.following) return;
+    this.following = true;
     const seconds = Number(this.getAttribute("runtime-interval"));
     const interval = Math.max(1, Number.isFinite(seconds) && seconds > 0 ? seconds : 5) * 1000;
     const { signal } = this.abort;
     const poll = async () => {
       // Nobody watches a hidden page; the next turn picks the state up again.
       if (!document.hidden) {
+        // A source that hangs must not keep an old state on screen, nor hold up the next request.
+        const request = new AbortController();
+        const cancel = () => request.abort();
+        signal.addEventListener("abort", cancel);
+        const timeout = setTimeout(cancel, RUNTIME_TIMEOUT);
         try {
-          const response = await fetch(new URL(source, document.baseURI), { cache: "no-store", signal });
+          const response = await fetch(new URL(source, document.baseURI), { cache: "no-store", signal: request.signal });
           this.setRuntime(response.ok ? await response.json() : null);
         } catch {
           // A source that stopped answering says nothing about the lab: show no state rather than an old one.
           if (!signal.aborted) this.setRuntime(null);
+        } finally {
+          clearTimeout(timeout);
+          signal.removeEventListener("abort", cancel);
         }
       }
       if (!signal.aborted) this.runtimeTimeout = setTimeout(poll, interval);
@@ -231,6 +246,7 @@ export class ClabTopology extends HTMLElement {
     this.querySelector(".clab-graph").append(this.frame);
     this.loading("Preparing your topology…");
     this.loadTimeout = setTimeout(() => this.loading("The viewer could not load. Your YAML is still available.", true), 30000);
+    this.followRuntime();
   }
 
   loading(message, error = false) {
@@ -324,8 +340,9 @@ export class ClabTopology extends HTMLElement {
       return;
     }
     const parts = [this.selected.kind, this.selected.image];
+    // The viewer lists the nodes that run as containers; a bridge is not one and has no state.
     const state = this.states?.get(this.selected.id);
-    if (this.states) parts.push(state?.state || "not running", state?.ipv4Address || state?.ipv6Address);
+    if (state) parts.push(state.state || "not running", state.ipv4Address || state.ipv6Address);
     detail.textContent = parts.filter(Boolean).join(" · ");
     detail.title = [detail.textContent, state?.status].filter(Boolean).join(" · ");
   }
@@ -333,8 +350,9 @@ export class ClabTopology extends HTMLElement {
   renderCounts() {
     const counts = [`${this.nodes.length} nodes`, `${this.links ?? 0} links`];
     if (this.states) {
-      const running = this.nodes.filter((node) => /run/i.test(this.states.get(node.id)?.state ?? "")).length;
-      counts.push(`${running} of ${this.nodes.length} running`);
+      // Count the nodes the viewer gives a state, so one that is no container is not counted as stopped.
+      const states = [...this.states.values()];
+      counts.push(`${states.filter((node) => /run/i.test(node.state ?? "")).length} of ${states.length} running`);
     }
     this.querySelector(".clab-counts").textContent = counts.join(" · ");
   }

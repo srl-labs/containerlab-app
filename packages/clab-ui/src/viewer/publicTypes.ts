@@ -12,8 +12,9 @@ export interface ViewerOptions {
   /** Highlight a hovered link and both of its nodes, and fade the other links. Off by default. */
   linkHover?: boolean;
   /**
-   * Where nodes without a saved position go: a quick `force` layout (the default), or the
-   * layered `auto` layout of the Containerlab apps, which is loaded only when it is needed.
+   * How a topology without saved positions is laid out: a quick `force` layout (the default), or
+   * the layered `auto` layout of the Containerlab apps, which is loaded only when it is needed.
+   * A saved layout stays as it is; nodes it holds no position for are set below it.
    */
   layout?: "force" | "auto";
   zoomOnScroll?: boolean;
@@ -39,21 +40,24 @@ export interface ViewerRuntimeInterface {
   /** Operational state, e.g. `up` or `down`. */
   state: string;
   /** Another name the endpoint may use for the interface, e.g. `e1-1`. */
-  alias?: string;
+  alias?: string | null;
 }
 
-/** A node of the lab as it runs. */
+/** A node of the lab as it runs. An optional value may be left out or be `null`, as JSON writes it. */
 export interface ViewerRuntimeNode {
-  /** Node name as written in the topology, or the name of its container. */
+  /**
+   * Node name as written in the topology, or the name of its container. A container of a lab
+   * that runs under another name than its file gives is matched by the node name it ends with.
+   */
   name: string;
   /** Container state, e.g. `running`, `exited` or `paused`. */
   state: string;
   /** Status line, e.g. `Up 5 minutes (healthy)`; tells a starting or unhealthy node. */
-  status?: string;
-  ipv4Address?: string;
-  ipv6Address?: string;
+  status?: string | null;
+  ipv4Address?: string | null;
+  ipv6Address?: string | null;
   /** Interface states; a link shows up or down once both of its ends are known. */
-  interfaces?: ViewerRuntimeInterface[];
+  interfaces?: ViewerRuntimeInterface[] | null;
 }
 
 /** The state of a deployed lab. A node that is not listed shows as stopped. */

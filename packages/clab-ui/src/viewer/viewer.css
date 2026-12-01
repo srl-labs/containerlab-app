@@ -46,7 +46,8 @@ html[data-clab-theme="light"] {
   border-color: var(--viewer-border, var(--vscode-panel-border));
 }
 .clab-viewer-canvas .react-flow, .clab-viewer-canvas .react-flow__background { background-color: var(--viewer-background, var(--vscode-editor-background)) !important; }
-.clab-viewer-canvas[style*="--viewer-edge"] .react-flow__edge-path { stroke: var(--viewer-edge) !important; }
+/* The link color of the page gives way to the state of a link, which says more. */
+.clab-viewer-canvas[style*="--viewer-edge"] .react-flow__edge-path:not([data-link-status]) { stroke: var(--viewer-edge) !important; }
 .clab-viewer-canvas .react-flow__node:focus-visible { outline-color: var(--viewer-accent, #51b6e8); }
 .react-flow__controls-button:hover { background: var(--vscode-input-background); }
 .react-flow__node-topology-node { cursor: pointer !important; }

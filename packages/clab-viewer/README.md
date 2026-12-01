@@ -36,7 +36,7 @@ Each component owns an isolated iframe and includes Topology, YAML, and split vi
 
 Pass saved annotations as a JSON string in the `annotations` attribute. Attributes are read when the element connects: replace the element to change its topology or options. Removing it disposes its iframe and listeners. This is the supported integration for multiple independent diagrams on one page.
 
-To show a deployed lab, point `runtime-src` at a URL that returns its state as JSON, `{ "nodes": [{ "name": "client", "state": "running" }] }`, or call the element's `setRuntime()`. Stopped nodes get a badge, links take the color of their interfaces' state, and the footer counts the running nodes.
+To show a deployed lab, point `runtime-src` at a URL that returns its state as JSON, `{ "nodes": [{ "name": "client", "state": "running" }] }`, or call the element's `setRuntime()`. Stopped nodes get a badge, links take the color of their interfaces' state, also where the page sets a link color, and the footer counts the running nodes.
 
 Static files are also addressable through `@containerlab/clab-viewer/static/*`, for example `require.resolve("@containerlab/clab-viewer/static/viewer.html")` in a build script. Copy the full directory rather than bundling `component.mjs` on its own.
 

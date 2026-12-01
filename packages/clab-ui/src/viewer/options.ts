@@ -56,8 +56,9 @@ export function isViewerOptions(value: unknown): value is ViewerOptions | undefi
   return isFitPadding(options.fitPadding) && isLinkCurvature(options.linkCurvature) && isAppearance(options.appearance);
 }
 
+/** JSON has no `undefined`: a source writes `null` for a value it does not have. */
 function isOptionalString(value: unknown): boolean {
-  return value === undefined || typeof value === "string";
+  return value === undefined || value === null || typeof value === "string";
 }
 
 /** The lab state arrives from the embedding page or a URL it names; validate it like the options. */
@@ -66,7 +67,7 @@ export function isViewerRuntime(value: unknown): value is ViewerRuntime {
   return value.nodes.every((node: unknown) =>
     isRecord(node) && typeof node.name === "string" && typeof node.state === "string" &&
     isOptionalString(node.status) && isOptionalString(node.ipv4Address) && isOptionalString(node.ipv6Address) &&
-    (node.interfaces === undefined || (Array.isArray(node.interfaces) && node.interfaces.every((iface: unknown) =>
+    (node.interfaces === undefined || node.interfaces === null || (Array.isArray(node.interfaces) && node.interfaces.every((iface: unknown) =>
       isRecord(iface) && typeof iface.name === "string" && typeof iface.state === "string" && isOptionalString(iface.alias)
     )))
   );

@@ -19,6 +19,10 @@ const run = (command, args, cwd = temporary) => execFileSync(command, args, {
 const pnpm = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const yaml = "name: external\ntopology:\n  defaults:\n    kind: linux\n    image: alpine:3.23\n  nodes:\n    client: {}\n    server: {}\n  links:\n    - endpoints: [client:eth1, server:eth1]\n";
 const runtime = { nodes: [{ name: "client", state: "exited", status: "Exited (0) 2 minutes ago" }, { name: "server", state: "running", ipv4Address: "172.20.20.3" }] };
+const bridgedYaml = "name: bridged\ntopology:\n  nodes:\n    client: {kind: linux}\n    server: {kind: linux}\n    br1: {kind: bridge}\n  links:\n    - endpoints: [client:eth1, br1:eth1]\n    - endpoints: [server:eth1, br1:eth2]\n";
+// A source written in Go: null for what it does not have, and nodes named by their containers.
+const bridgedRuntime = { nodes: [{ name: "clab-bridged-client", state: "running", status: null, ipv4Address: null, ipv6Address: null, interfaces: null }, { name: "clab-bridged-server", state: "running" }] };
+const linkRuntime = state => ({ nodes: ["client", "server"].map(name => ({ name, state: "running", interfaces: [{ name: "eth1", state: name === "client" ? state : "up" }] })) });
 const annotatedYaml = fs.readFileSync(path.join(root, "docs/examples/packet-walk.clab.yml"), "utf8");
 const annotations = fs.readFileSync(path.join(root, "docs/examples/packet-walk.clab.yml.annotations.json"), "utf8");
 let browser;
@@ -85,6 +89,13 @@ try {
     const runtime: ViewerRuntime = ${JSON.stringify(runtime)};
     document.getElementById("live")!.onclick = () => viewer.setRuntime(runtime);
     document.getElementById("static")!.onclick = () => viewer.setRuntime();
+    document.getElementById("refuse")!.onclick = () => {
+      let refused = 0;
+      for (let turn = 0; turn < 2; turn++) {
+        try { viewer.setRuntime({ error: "the source is down" } as never); } catch { refused++; }
+      }
+      document.body.dataset.refused = String(refused);
+    };
     document.getElementById("auto")!.onclick = () => {
       viewer.unmount();
       viewer = mountViewer(container, { ...input, runtime, viewerOptions: { ...options, layout: "auto" }, onReady: () => { document.body.dataset.layout = "auto"; } });
@@ -113,7 +124,7 @@ try {
   fs.cpSync(staticRoot, path.join(publicRoot, "nested/viewer"), { recursive: true });
   fs.writeFileSync(path.join(publicRoot, "index.html"), `<!doctype html><html><head>
     <link rel="stylesheet" href="/app/consumer.css"><style>#viewer { height: 500px; }</style>
-    </head><body><button id="dispose">Dispose</button><button id="remount">Remount</button><button id="live">Live</button><button id="static">Static</button><button id="auto">Auto</button><button id="annotations">Annotations</button><div id="viewer"></div>
+    </head><body><button id="dispose">Dispose</button><button id="remount">Remount</button><button id="live">Live</button><button id="refuse">Refuse</button><button id="static">Static</button><button id="auto">Auto</button><button id="annotations">Annotations</button><div id="viewer"></div>
     <script type="module" src="/app/consumer.js"></script></body></html>`);
   fs.writeFileSync(path.join(publicRoot, "nested/index.html"), `<!doctype html><html><head>
     <link rel="stylesheet" href="./viewer/component.css"><script type="module" src="./viewer/component.mjs"></script>
@@ -122,15 +133,30 @@ try {
     <clab-topology id="second" title="Second" theme="dark" loading="eager"><pre>${yaml.replaceAll("client", "other")}</pre></clab-topology>
     <clab-topology id="live" title="Live" layout="auto" inspector loading="eager" runtime-src="./runtime.json" runtime-interval="1"><pre>${yaml}</pre></clab-topology>
     <clab-topology id="unusable" title="Unusable state" loading="eager" runtime-src="./unusable.json" runtime-interval="1"><pre>${yaml}</pre></clab-topology>
+    <clab-topology id="bridged" title="Bridged" inspector loading="eager" runtime-src="./bridged.json" runtime-interval="1"><pre>${bridgedYaml}</pre></clab-topology>
+    <clab-topology id="colored" title="Colored" loading="eager" style="--clab-edge: #8b7aa8"><pre>${yaml}</pre></clab-topology>
+    <clab-topology id="hanging" title="Hanging source" loading="eager" runtime-src="./hanging.json" runtime-interval="1"><pre>${yaml}</pre></clab-topology>
+    <clab-topology id="source" title="Source only" view="yaml" loading="eager" runtime-src="./source.json" runtime-interval="1"><pre>${yaml}</pre></clab-topology>
+    <div style="height: 6000px"></div>
+    <clab-topology id="lazy" title="Out of view" runtime-src="./lazy.json" runtime-interval="1"><pre>${yaml}</pre></clab-topology>
     </body></html>`);
   fs.writeFileSync(path.join(publicRoot, "nested/runtime.json"), JSON.stringify(runtime));
+  fs.writeFileSync(path.join(publicRoot, "nested/bridged.json"), JSON.stringify(bridgedRuntime));
+  for (const name of ["source", "lazy"]) fs.writeFileSync(path.join(publicRoot, `nested/${name}.json`), JSON.stringify(linkRuntime("up")));
   // What "containerlab inspect" prints is not the state the viewer reads.
   fs.writeFileSync(path.join(publicRoot, "nested/unusable.json"), JSON.stringify({ external: [{ name: "clab-external-client", state: "running" }] }));
   const mime = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
+  const requests = {};
   server = createServer((request, response) => {
     try {
       const pathname = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
+      requests[pathname] = (requests[pathname] ?? 0) + 1;
       if (pathname === "/favicon.ico") { response.writeHead(204).end(); return; }
+      // A source that answers once and then accepts every request without ever answering it.
+      if (pathname === "/nested/hanging.json") {
+        if (requests[pathname] === 1) response.setHeader("Content-Type", "application/json").end(JSON.stringify(linkRuntime("up")));
+        return;
+      }
       let filename = path.resolve(publicRoot, `.${pathname}`);
       if (filename !== publicRoot && !filename.startsWith(publicRoot + path.sep)) { response.writeHead(403).end(); return; }
       if (fs.statSync(filename).isDirectory()) filename = path.join(filename, "index.html");
@@ -143,6 +169,8 @@ try {
   browser = await chromium.launch();
   const page = await browser.newPage();
   const failures = [];
+  const ignoredStates = [];
+  page.on("console", message => { if (message.text().includes("Ignoring a lab state")) ignoredStates.push(message.text()); });
   page.on("pageerror", error => failures.push(error.message));
   page.on("response", response => { if (response.status() >= 400) failures.push(`${response.status()} ${response.url()}`); });
   await page.goto(url);
@@ -160,6 +188,10 @@ try {
   await page.getByRole("button", { name: "Live", exact: true }).click();
   await expect(page.locator(".topology-node-runtime-badge")).toHaveCount(1);
   await expect(page.locator('.react-flow__node[data-id="client"] .topology-node-runtime-badge')).toHaveClass(/state-stopped/);
+  // A state that cannot be used is refused each time it is given, and the one on the canvas stays.
+  await page.getByRole("button", { name: "Refuse", exact: true }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-refused", "2");
+  await expect(page.locator(".topology-node-runtime-badge")).toHaveCount(1);
   await page.getByRole("button", { name: "Static", exact: true }).click();
   await expect(page.locator(".topology-node-runtime-badge")).toHaveCount(0);
 
@@ -182,10 +214,12 @@ try {
 
   await page.goto(`${url}/nested/`);
   // A state source the viewer cannot use leaves the topology drawn, as not deployed.
-  for (const id of ["first", "second", "live", "unusable"]) {
+  for (const id of ["first", "second", "live", "unusable", "bridged", "colored", "hanging"]) {
     await expect(page.locator(`#${id}`)).toHaveAttribute("data-loaded", "true");
     await expect(page.frameLocator(`#${id} iframe`).locator(".react-flow__node-topology-node")).toHaveCount(2);
   }
+  // The source of this one answers once; what happens when it hangs is checked further down.
+  await expect(page.locator("#hanging")).toHaveAttribute("data-live", "");
   await expect(page.frameLocator("#first iframe").locator("html")).toHaveAttribute("data-clab-theme", "light");
   await expect(page.frameLocator("#second iframe").locator("html")).toHaveAttribute("data-clab-theme", "dark");
   await page.frameLocator("#first iframe").locator('.react-flow__node[data-id="client"]').click();
@@ -204,12 +238,62 @@ try {
   await expect(page.locator("#second .clab-counts")).toHaveText("2 nodes · 1 links · 2 of 2 running");
   await page.evaluate(() => document.getElementById("second").setRuntime(null));
   await expect(page.locator("#second .clab-counts")).toHaveText("2 nodes · 1 links");
+
+  // A topology that cannot be drawn takes its state off the page, and no later state brings it back.
+  const pushed = { nodes: [{ name: "other", state: "running" }, { name: "server", state: "running" }] };
+  await page.evaluate(state => document.getElementById("second").setRuntime(state), pushed);
+  await expect(page.locator("#second")).toHaveAttribute("data-live", "");
+  await page.evaluate(() => { const second = document.getElementById("second"); second.setAttribute("annotations", "{"); second.refresh(); });
+  await expect(page.locator("#second")).toHaveAttribute("data-error", "");
+  await expect(page.locator("#second")).not.toHaveAttribute("data-live");
+  await page.evaluate(state => document.getElementById("second").setRuntime({ nodes: [...state.nodes].reverse() }), pushed);
+  await expect(page.locator("#second .clab-counts")).toHaveText("2 nodes · 1 links");
+  await expect(page.locator("#second")).not.toHaveAttribute("data-live");
+  await page.evaluate(() => { const second = document.getElementById("second"); second.removeAttribute("annotations"); second.refresh(); });
+  await expect(page.locator("#second .clab-counts")).toHaveText("2 nodes · 1 links · 2 of 2 running");
+
+  // Nodes named by their containers, null for the values a source does not have, and a bridge,
+  // which is no container: it is not counted as stopped and has no state to show.
+  await expect(page.locator("#bridged .clab-counts")).toHaveText("3 nodes · 2 links · 2 of 2 running");
+  await expect(page.frameLocator("#bridged iframe").locator(".topology-node-runtime-badge")).toHaveCount(0);
+  await page.locator("#bridged select").selectOption("br1");
+  await expect(page.locator("#bridged .clab-node-detail")).toHaveText("bridge");
+  await page.locator("#bridged select").selectOption("client");
+  await expect(page.locator("#bridged .clab-node-detail")).toHaveText("linux · running");
+
+  // The link color of the page gives way to the state of a link.
+  const link = page.frameLocator("#colored iframe").locator(".react-flow__edge-path");
+  await expect(link).toHaveCSS("stroke", "rgb(139, 122, 168)");
+  await page.evaluate(state => document.getElementById("colored").setRuntime(state), linkRuntime("up"));
+  await expect(link).toHaveCSS("stroke", "rgb(0, 223, 43)");
+  await page.evaluate(state => document.getElementById("colored").setRuntime(state), linkRuntime("down"));
+  await expect(link).toHaveCSS("stroke", "rgb(223, 43, 0)");
+  await page.evaluate(() => document.getElementById("colored").setRuntime(null));
+  await expect(link).toHaveCSS("stroke", "rgb(139, 122, 168)");
+
+  // Without a viewer nobody is shown the state, so nobody asks for it: not an element that only
+  // shows its YAML, nor one still out of view. Both ask once their topology is opened.
+  assert.equal(requests["/nested/source.json"], undefined, "an element that shows only its YAML asks for no state");
+  assert.equal(requests["/nested/lazy.json"], undefined, "an element out of view asks for no state");
+  await page.locator("#source").getByRole("tab", { name: "Topology" }).click();
+  await expect(page.locator("#source .clab-counts")).toHaveText("2 nodes · 1 links · 2 of 2 running");
+  await page.locator("#lazy").scrollIntoViewIfNeeded();
+  await expect(page.locator("#lazy .clab-counts")).toHaveText("2 nodes · 1 links · 2 of 2 running");
+
+  // A source that hangs neither keeps its last state on screen nor stops the element asking.
+  await expect(page.locator("#hanging")).not.toHaveAttribute("data-live", { timeout: 20000 });
+  await expect.poll(() => requests["/nested/hanging.json"], { timeout: 20000 }).toBeGreaterThanOrEqual(3);
+  // The source of #unusable was asked every second all along; the console names it once.
+  assert.ok(requests["/nested/unusable.json"] > 3, "the unusable source is asked again and again");
+  assert.equal(ignoredStates.length, 1, "a state that cannot be used is named once in the console");
   await page.evaluate(() => document.getElementById("first").remove());
   await expect(page.frameLocator("#second iframe").locator(".react-flow__node-topology-node")).toHaveCount(2);
   assert.deepEqual(failures, []);
   console.log("Packed clab-viewer: dependency-free npm install, portable types, bundled API, lifecycle, layouts, lab state, and isolated HTML embeds passed.");
 } finally {
   await browser?.close();
+  // Requests the hanging source never answered are still open.
+  server?.closeAllConnections();
   if (server) await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   fs.rmSync(temporary, { recursive: true, force: true });
 }

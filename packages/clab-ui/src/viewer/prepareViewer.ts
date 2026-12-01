@@ -6,10 +6,10 @@ import { isRecord } from "../core/utilities/typeHelpers";
 import { createNewLabAnnotations } from "../core/annotations/types";
 import { migrateGeneratedNetworkNodeAnnotations } from "../core/io/TopologyIO";
 import { getLabName } from "../core/parsing/utils";
-import type { HostRuntimeContainer } from "../host/contracts";
 import { createRuntimeContainerDataProvider } from "../topology/runtime";
 import { parseViewerSource } from "./describeTopology";
 import { isViewerRuntime } from "./options";
+import { runtimeContainers } from "./runtimeContainers";
 import type { ViewerRuntime } from "./publicTypes";
 import { buildEdgeAnnotationLookup, findEdgeAnnotationInLookup } from "../annotations/edgeAnnotations";
 import { DEFAULT_ENDPOINT_LABEL_OFFSET, parseEndpointLabelOffset } from "../annotations/endpointLabelOffset";
@@ -21,22 +21,48 @@ function isAnnotations(value: unknown): value is TopologyAnnotations {
     (value.viewerSettings === undefined || isRecord(value.viewerSettings));
 }
 
-/** The lab state as the containers of the lab, which is what the graph parser reads it from. */
-function runtimeContainers(runtime: ViewerRuntime, labName: string): HostRuntimeContainer[] {
-  return runtime.nodes.map(node => ({
-    name: node.name,
-    nodeName: node.name,
-    labName,
-    state: node.state,
-    status: node.status,
-    kind: "",
-    image: "",
-    ipv4Address: node.ipv4Address ?? "",
-    ipv6Address: node.ipv6Address ?? "",
-    interfaces: (node.interfaces ?? []).map(iface => ({
-      name: iface.name, alias: iface.alias ?? "", mac: "", mtu: 0, state: iface.state, type: ""
-    }))
-  }));
+/** Distance between two nodes set next to a saved layout. */
+const UNSAVED_NODE_GAP = 120;
+
+/**
+ * A saved layout may be older than the topology. Nodes it holds no position for go in rows
+ * below it instead of on top of each other at the origin. A topology without any saved
+ * position is left as it is, for the layout the viewer was asked for.
+ */
+function placeUnsavedNodes<T extends { id: string; type?: string; position: { x: number; y: number } }>(
+  nodes: T[],
+  annotations: TopologyAnnotations
+): T[] {
+  const saved = new Map<string, { x: number; y: number }>();
+  for (const annotation of [...(annotations.nodeAnnotations ?? []), ...(annotations.networkNodeAnnotations ?? [])]) {
+    const position: unknown = annotation.position;
+    if (isRecord(position) && typeof position.x === "number" && typeof position.y === "number") {
+      saved.set(annotation.id, { x: position.x, y: position.y });
+    }
+  }
+  const placed: { x: number; y: number }[] = [];
+  const unsaved = new Map<string, number>();
+  for (const node of nodes) {
+    const position = saved.get(node.id);
+    if (position !== undefined) placed.push(position);
+    else if (node.type === "topology-node" || node.type === "network-node") unsaved.set(node.id, unsaved.size);
+  }
+  if (placed.length === 0 || unsaved.size === 0) return nodes;
+  const left = Math.min(...placed.map(position => position.x));
+  const right = Math.max(...placed.map(position => position.x));
+  const bottom = Math.max(...placed.map(position => position.y));
+  const perRow = Math.floor((right - left) / UNSAVED_NODE_GAP) + 1;
+  return nodes.map(node => {
+    const index = unsaved.get(node.id);
+    if (index === undefined) return node;
+    return {
+      ...node,
+      position: {
+        x: left + (index % perRow) * UNSAVED_NODE_GAP,
+        y: bottom + (Math.floor(index / perRow) + 1) * UNSAVED_NODE_GAP
+      }
+    };
+  });
 }
 
 /**
@@ -55,7 +81,7 @@ export function prepareViewer(yaml: string, annotationsSource?: string, runtime?
   const labName = String(getLabName(topology));
   const parsed = TopologyParser.parseToReactFlowFromParsed(topology, {
     annotations: value,
-    ...(runtime ? { labName, containerDataProvider: createRuntimeContainerDataProvider(runtimeContainers(runtime, labName)) } : {})
+    ...(runtime ? { labName, containerDataProvider: createRuntimeContainerDataProvider(runtimeContainers(runtime, topology, labName)) } : {})
   });
   const annotations = applyGraphLabelMigrations(value, parsed.graphLabelMigrations);
   const edgeAnnotations = buildEdgeAnnotationLookup(annotations.edgeAnnotations);
@@ -80,6 +106,7 @@ export function prepareViewer(yaml: string, annotationsSource?: string, runtime?
   const snapshot: TopologySnapshot = {
     revision: 1,
     ...parsed.topology,
+    nodes: placeUnsavedNodes(parsed.topology.nodes, annotations),
     edges,
     annotations,
     yamlFileName: "topology.clab.yml",

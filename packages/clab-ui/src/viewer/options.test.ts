@@ -16,8 +16,14 @@ test("a runtime is a list of named nodes with a state", () => {
   assert.ok(isViewerRuntime({
     nodes: [{ name: "a", state: "running", status: "Up", ipv4Address: "10.0.0.1", ipv6Address: "::1", interfaces: [{ name: "eth1", state: "up", alias: "e1-1" }] }]
   }));
+  // JSON has no undefined: a source writes null for what it does not have, a Go nil slice included.
+  assert.ok(isViewerRuntime({
+    nodes: [{ name: "a", state: "running", status: null, ipv4Address: null, ipv6Address: null, interfaces: null }]
+  }));
+  assert.ok(isViewerRuntime({ nodes: [{ name: "a", state: "running", interfaces: [{ name: "eth1", state: "up", alias: null }] }] }));
   for (const runtime of [
     null, [], {}, { nodes: {} }, { nodes: [null] }, { nodes: [{ name: "a" }] }, { nodes: [{ state: "running" }] },
+    { nodes: [{ name: "a", state: null }] }, { nodes: [{ name: null, state: "running" }] },
     { nodes: [{ name: "a", state: "running", ipv4Address: 1 }] },
     { nodes: [{ name: "a", state: "running", interfaces: [{ name: "eth1" }] }] },
     { nodes: [{ name: "a", state: "running", interfaces: {} }] }

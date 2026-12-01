@@ -68,8 +68,9 @@ export function setViewerRuntime(runtime?: ViewerRuntime): void {
   if (mounted === null) return;
   const serialized = runtime === undefined ? undefined : JSON.stringify(runtime);
   if (serialized === mounted.runtime) return;
-  mounted.runtime = serialized;
   const { snapshot } = prepareViewer(mounted.yaml, mounted.annotations, runtime);
+  // Remember only a state that could be drawn: one that was refused has to be refused again.
+  mounted.runtime = serialized;
   const nodeData = new Map(snapshot.nodes.map(node => [node.id, getRecordUnknown(node.data)]));
   const edgeData = new Map(snapshot.edges.map(edge => [edge.id, getRecordUnknown(edge.data)]));
   const graph = useGraphStore.getState();
@@ -87,7 +88,8 @@ export function setViewerRuntime(runtime?: ViewerRuntime): void {
 
 /** The state the canvas shows for each node of a deployed lab, matched to the topology by the parser. */
 export function viewerNodeStates(): { deployed: boolean; nodes: Record<string, string>[] } {
-  const deployed = useTopoViewerStore.getState().deploymentState === "deployed";
+  // The stores keep the last topology after its viewer is gone; that one is on no canvas.
+  const deployed = mounted !== null && useTopoViewerStore.getState().deploymentState === "deployed";
   if (!deployed) return { deployed, nodes: [] };
   const text = (value: unknown): string => (typeof value === "string" ? value : "");
   const nodes = useGraphStore.getState().nodes.filter(node => node.type === "topology-node").map(node => {
@@ -141,18 +143,21 @@ export function mountViewer(container: Element, options: MountViewerOptions): Ro
   const render = (): void => {
     root.render(<ViewerCanvas options={resolved} onReady={() => options.onReady?.(description)} />);
   };
+  // A viewer that is gone takes no more states. Direct mounts share stores, so the topology is
+  // only forgotten when no other viewer took its place.
+  let unmounted = false;
+  const unmount = root.unmount.bind(root);
+  root.unmount = () => {
+    unmounted = true;
+    if (mounted === current) mounted = null;
+    unmount();
+  };
   if (!needsLayout || resolved.layout !== "auto") {
     render();
     return root;
   }
   // The canvas is painted once, on the layout it keeps. A viewer unmounted or replaced while
   // the layout loads must not be drawn into, nor move the nodes of the topology that follows.
-  let unmounted = false;
-  const unmount = root.unmount.bind(root);
-  root.unmount = () => {
-    unmounted = true;
-    unmount();
-  };
   const isCurrent = (): boolean => !unmounted && mounted === current;
   void applyAutoLayout(isCurrent).then(() => {
     if (!isCurrent()) return;
