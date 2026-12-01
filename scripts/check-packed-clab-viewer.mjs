@@ -18,6 +18,7 @@ const run = (command, args, cwd = temporary) => execFileSync(command, args, {
 });
 const pnpm = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const yaml = "name: external\ntopology:\n  defaults:\n    kind: linux\n    image: alpine:3.23\n  nodes:\n    client: {}\n    server: {}\n  links:\n    - endpoints: [client:eth1, server:eth1]\n";
+const runtime = { nodes: [{ name: "client", state: "exited", status: "Exited (0) 2 minutes ago" }, { name: "server", state: "running", ipv4Address: "172.20.20.3" }] };
 const annotatedYaml = fs.readFileSync(path.join(root, "docs/examples/packet-walk.clab.yml"), "utf8");
 const annotations = fs.readFileSync(path.join(root, "docs/examples/packet-walk.clab.yml.annotations.json"), "utf8");
 let browser;
@@ -65,7 +66,7 @@ try {
     assert.ok(fs.existsSync(path.join(staticRoot, asset)), `missing viewer asset ${asset}`);
   }
   fs.writeFileSync(path.join(temporary, "consumer.ts"), `
-    import { mountViewer, type MountViewerOptions, type ViewerHandle, type ViewerNodeInfo, type ViewerOptions } from "@containerlab/clab-viewer";
+    import { mountViewer, type MountViewerOptions, type ViewerHandle, type ViewerNodeInfo, type ViewerOptions, type ViewerRuntime } from "@containerlab/clab-viewer";
     import "@containerlab/clab-viewer/styles.css";
     const options: ViewerOptions = { background: "lines", onNodeSelect: id => { document.body.dataset.selected = id ?? ""; } };
     const input: MountViewerOptions = {
@@ -81,6 +82,13 @@ try {
     let viewer: ViewerHandle = mountViewer(container, input);
     document.getElementById("dispose")!.onclick = () => viewer.unmount();
     document.getElementById("remount")!.onclick = () => { viewer = mountViewer(container, input); };
+    const runtime: ViewerRuntime = ${JSON.stringify(runtime)};
+    document.getElementById("live")!.onclick = () => viewer.setRuntime(runtime);
+    document.getElementById("static")!.onclick = () => viewer.setRuntime();
+    document.getElementById("auto")!.onclick = () => {
+      viewer.unmount();
+      viewer = mountViewer(container, { ...input, viewerOptions: { ...options, layout: "auto" }, onReady: () => { document.body.dataset.layout = "auto"; } });
+    };
     document.getElementById("annotations")!.onclick = () => {
       viewer.unmount();
       viewer = mountViewer(container, { ...input, yaml: ${JSON.stringify(annotatedYaml)}, annotations: ${JSON.stringify(annotations)} });
@@ -105,14 +113,16 @@ try {
   fs.cpSync(staticRoot, path.join(publicRoot, "nested/viewer"), { recursive: true });
   fs.writeFileSync(path.join(publicRoot, "index.html"), `<!doctype html><html><head>
     <link rel="stylesheet" href="/app/consumer.css"><style>#viewer { height: 500px; }</style>
-    </head><body><button id="dispose">Dispose</button><button id="remount">Remount</button><button id="annotations">Annotations</button><div id="viewer"></div>
+    </head><body><button id="dispose">Dispose</button><button id="remount">Remount</button><button id="live">Live</button><button id="static">Static</button><button id="auto">Auto</button><button id="annotations">Annotations</button><div id="viewer"></div>
     <script type="module" src="/app/consumer.js"></script></body></html>`);
   fs.writeFileSync(path.join(publicRoot, "nested/index.html"), `<!doctype html><html><head>
     <link rel="stylesheet" href="./viewer/component.css"><script type="module" src="./viewer/component.mjs"></script>
     </head><body>
     <clab-topology id="first" title="First" view="split" theme="light" loading="eager"><pre>${yaml}</pre></clab-topology>
     <clab-topology id="second" title="Second" theme="dark" loading="eager"><pre>${yaml.replaceAll("client", "other")}</pre></clab-topology>
+    <clab-topology id="live" title="Live" layout="auto" inspector loading="eager" runtime-src="./runtime.json" runtime-interval="1"><pre>${yaml}</pre></clab-topology>
     </body></html>`);
+  fs.writeFileSync(path.join(publicRoot, "nested/runtime.json"), JSON.stringify(runtime));
   const mime = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
   server = createServer((request, response) => {
     try {
@@ -143,6 +153,20 @@ try {
   await page.getByRole("button", { name: "Remount", exact: true }).click();
   await expect(page.locator(".react-flow__node-topology-node")).toHaveCount(2);
 
+  // Node states come and go on the mounted topology.
+  await page.getByRole("button", { name: "Live", exact: true }).click();
+  await expect(page.locator(".topology-node-runtime-badge")).toHaveCount(1);
+  await expect(page.locator('.react-flow__node[data-id="client"] .topology-node-runtime-badge')).toHaveClass(/state-stopped/);
+  await page.getByRole("button", { name: "Static", exact: true }).click();
+  await expect(page.locator(".topology-node-runtime-badge")).toHaveCount(0);
+
+  // The auto layout is fetched on demand; it stacks a lab of two nodes in one column.
+  await page.getByRole("button", { name: "Auto", exact: true }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-layout", "auto");
+  const columns = await page.locator(".react-flow__node-topology-node").evaluateAll(nodes => nodes.map(node => new DOMMatrix(getComputedStyle(node).transform).e));
+  assert.equal(columns.length, 2);
+  assert.equal(columns[0], columns[1], "the auto layout places a lab of two nodes in one column");
+
   // Exercise lazy renderer chunks after an external bundler relocates the package.
   await page.getByRole("button", { name: "Annotations", exact: true }).click();
   await expect(page.locator("body")).toHaveAttribute("data-ready", "3");
@@ -152,7 +176,7 @@ try {
   await expect(page.getByText("Packet walk", { exact: true })).toBeVisible();
 
   await page.goto(`${url}/nested/`);
-  for (const id of ["first", "second"]) {
+  for (const id of ["first", "second", "live"]) {
     await expect(page.locator(`#${id}`)).toHaveAttribute("data-loaded", "true");
     await expect(page.frameLocator(`#${id} iframe`).locator(".react-flow__node-topology-node")).toHaveCount(2);
   }
@@ -161,10 +185,21 @@ try {
   await page.frameLocator("#first iframe").locator('.react-flow__node[data-id="client"]').click();
   await expect(page.locator("#first select")).toHaveValue("client");
   await expect(page.locator("#second select")).toHaveValue("");
+  // The element follows the state its source gives, and takes one pushed by the page.
+  await expect(page.locator("#live")).toHaveAttribute("data-live", "");
+  await expect(page.locator("#live .clab-counts")).toHaveText("2 nodes · 1 links · 1 of 2 running");
+  await expect(page.frameLocator("#live iframe").locator(".topology-node-runtime-badge")).toHaveCount(1);
+  await page.locator("#live select").selectOption("server");
+  await expect(page.locator("#live .clab-node-detail")).toHaveText("linux · alpine:3.23 · running · 172.20.20.3");
+  await expect(page.locator("#second")).not.toHaveAttribute("data-live");
+  await page.evaluate(state => document.getElementById("second").setRuntime(state), { nodes: [{ name: "other", state: "running" }, { name: "server", state: "running" }] });
+  await expect(page.locator("#second .clab-counts")).toHaveText("2 nodes · 1 links · 2 of 2 running");
+  await page.evaluate(() => document.getElementById("second").setRuntime(null));
+  await expect(page.locator("#second .clab-counts")).toHaveText("2 nodes · 1 links");
   await page.evaluate(() => document.getElementById("first").remove());
   await expect(page.frameLocator("#second iframe").locator(".react-flow__node-topology-node")).toHaveCount(2);
   assert.deepEqual(failures, []);
-  console.log("Packed clab-viewer: dependency-free npm install, portable types, bundled API, lifecycle, and isolated HTML embeds passed.");
+  console.log("Packed clab-viewer: dependency-free npm install, portable types, bundled API, lifecycle, layouts, lab state, and isolated HTML embeds passed.");
 } finally {
   await browser?.close();
   if (server) await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));

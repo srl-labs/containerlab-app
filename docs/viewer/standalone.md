@@ -45,7 +45,11 @@ To build from this repository, run `pnpm viewer`; the output lands in `packages/
 
 ## Layouts
 
-Without annotations, the viewer lays out the topology on its own. To keep a layout you arranged in the app, ship the `.clab.yml.annotations.json` file next to the YAML. The YAML stays the source for rendering, copying, and downloading.
+Without annotations, the viewer lays out the topology on its own. Set `layout="auto"` to get the layered layout of the apps instead of the quick default. To keep a layout you arranged in the app, ship the `.clab.yml.annotations.json` file next to the YAML. The YAML stays the source for rendering, copying, and downloading.
+
+## A running lab
+
+The viewer needs no deployed lab, but it can show one. Point `runtime-src` at the state of the lab, or push it with `setRuntime`, and stopped nodes and links that are down stand out. See [live state](reference.md#live-state).
 
 <div class="next" markdown>
 [:lucide-arrow-right: Use it in Zensical](index.md)

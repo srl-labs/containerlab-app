@@ -60,6 +60,7 @@ export class ClabTopology extends HTMLElement {
       this.ensureViewer();
       this.observer.disconnect();
     }
+    this.followRuntime();
   }
 
   disconnectedCallback() {
@@ -69,6 +70,7 @@ export class ClabTopology extends HTMLElement {
     this.sourceObserver?.disconnect();
     clearTimeout(this.loadTimeout);
     clearTimeout(this.copyTimeout);
+    clearTimeout(this.runtimeTimeout);
     instances.delete(this);
     // Instant navigation may restore the element. Start a fresh handshake on reconnect.
     this.frame?.remove();
@@ -147,7 +149,39 @@ export class ClabTopology extends HTMLElement {
   }
 
   renderMessage() {
-    return { type: "clab-viewer:render", yaml: this.yaml, annotations: this.getAttribute("annotations") ?? undefined, theme: theme(this), borderless: this.borderless, options: this.viewerOptions() };
+    return { type: "clab-viewer:render", yaml: this.yaml, annotations: this.getAttribute("annotations") ?? undefined, theme: theme(this), borderless: this.borderless, options: this.viewerOptions(), runtime: this.runtime ?? null };
+  }
+
+  /**
+   * Show the state of the deployed lab: `{ nodes: [{ name, state, status, ipv4Address, ipv6Address,
+   * interfaces: [{ name, state }] }] }`. Pass null for a lab that is not deployed.
+   */
+  setRuntime(runtime) {
+    this.runtime = runtime ?? null;
+    if (this.ready) this.send({ type: "clab-viewer:runtime", runtime: this.runtime });
+  }
+
+  /** Keep the state current from the URL in `runtime-src`, asked every `runtime-interval` seconds. */
+  followRuntime() {
+    const source = this.getAttribute("runtime-src");
+    if (!source) return;
+    const seconds = Number(this.getAttribute("runtime-interval"));
+    const interval = Math.max(1, Number.isFinite(seconds) && seconds > 0 ? seconds : 5) * 1000;
+    const { signal } = this.abort;
+    const poll = async () => {
+      // Nobody watches a hidden page; the next turn picks the state up again.
+      if (!document.hidden) {
+        try {
+          const response = await fetch(new URL(source, document.baseURI), { cache: "no-store", signal });
+          this.setRuntime(response.ok ? await response.json() : null);
+        } catch {
+          // A source that stopped answering says nothing about the lab: show no state rather than an old one.
+          if (!signal.aborted) this.setRuntime(null);
+        }
+      }
+      if (!signal.aborted) this.runtimeTimeout = setTimeout(poll, interval);
+    };
+    void poll();
   }
 
   /**
@@ -229,6 +263,7 @@ export class ClabTopology extends HTMLElement {
     if (["dots", "lines", "none"].includes(this.getAttribute("grid"))) options.background = this.getAttribute("grid");
     if (["show-all", "on-select", "hide"].includes(this.getAttribute("link-labels"))) options.linkLabels = this.getAttribute("link-labels");
     if (["straight", "elbow", "curve"].includes(this.getAttribute("link-style"))) options.linkStyle = this.getAttribute("link-style");
+    if (["force", "auto"].includes(this.getAttribute("layout"))) options.layout = this.getAttribute("layout");
     if (this.hasAttribute("link-curvature") && Number.isFinite(Number(this.getAttribute("link-curvature")))) options.linkCurvature = Math.min(1, Math.max(0.2, Number(this.getAttribute("link-curvature"))));
     if (this.hasAttribute("fit-padding") && Number.isFinite(Number(this.getAttribute("fit-padding")))) options.fitPadding = Math.min(2, Math.max(0, Number(this.getAttribute("fit-padding"))));
     for (const [key, variable] of Object.entries({ background: "--clab-surface", foreground: "--clab-text", surface: "--clab-raised", border: "--clab-border", accent: "--clab-accent", edge: "--clab-edge", font: "--clab-font" })) {
@@ -249,9 +284,17 @@ export class ClabTopology extends HTMLElement {
       const select = this.querySelector("select");
       select.length = 1;
       for (const node of this.nodes) select.add(new Option(node.id, node.id));
-      this.querySelector(".clab-counts").textContent = `${this.nodes.length} nodes · ${message.links} links`;
+      this.links = message.links;
+      this.renderCounts();
       this.dataset.loaded = "true";
+      // The state may have changed while the topology was being drawn.
+      if (this.runtime !== undefined) this.send({ type: "clab-viewer:runtime", runtime: this.runtime });
       this.dispatchEvent(new CustomEvent("clab:loaded", { bubbles: true, detail: { duration: performance.now() - this.loadStartedAt, nodes: this.nodes.length, links: message.links } }));
+    } else if (message.type === "clab-viewer:state") {
+      this.states = message.deployed === true && Array.isArray(message.nodes) ? new Map(message.nodes.map((node) => [node.id, node])) : null;
+      this.toggleAttribute("data-live", this.states !== null);
+      this.renderCounts();
+      this.renderDetail();
     } else if (message.type === "clab-viewer:select") {
       this.inspect(message.id);
     } else if (message.type === "clab-viewer:error") {
@@ -263,15 +306,37 @@ export class ClabTopology extends HTMLElement {
   inspect(id) {
     this.selected = this.nodes.find((node) => node.id === id);
     this.querySelector("select").value = this.selected?.id ?? "";
-    const detail = this.querySelector(".clab-node-detail");
-    detail.textContent = this.selected ? `${this.selected.kind}${this.selected.image ? ` · ${this.selected.image}` : ""}` : "Select a node to explore its configuration.";
-    detail.title = detail.textContent;
+    this.renderDetail();
     this.querySelector('[data-action="source"]').hidden = !this.selected;
     for (const line of this.pre.querySelectorAll("[data-line]")) {
       const n = Number(line.dataset.line);
       line.classList.toggle("clab-line-selected", Boolean(this.selected && n >= this.selected.startLine && n <= this.selected.endLine));
     }
     if (this.dataset.view !== "topology") this.revealSource();
+  }
+
+  /** The selected node's kind and image, and for a deployed lab its state and management address. */
+  renderDetail() {
+    const detail = this.querySelector(".clab-node-detail");
+    if (!this.selected) {
+      detail.textContent = "Select a node to explore its configuration.";
+      detail.title = detail.textContent;
+      return;
+    }
+    const parts = [this.selected.kind, this.selected.image];
+    const state = this.states?.get(this.selected.id);
+    if (this.states) parts.push(state?.state || "not running", state?.ipv4Address || state?.ipv6Address);
+    detail.textContent = parts.filter(Boolean).join(" · ");
+    detail.title = [detail.textContent, state?.status].filter(Boolean).join(" · ");
+  }
+
+  renderCounts() {
+    const counts = [`${this.nodes.length} nodes`, `${this.links ?? 0} links`];
+    if (this.states) {
+      const running = this.nodes.filter((node) => /run/i.test(this.states.get(node.id)?.state ?? "")).length;
+      counts.push(`${running} of ${this.nodes.length} running`);
+    }
+    this.querySelector(".clab-counts").textContent = counts.join(" · ");
   }
 
   revealSource() {

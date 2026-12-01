@@ -1,18 +1,22 @@
 import type { Root } from "react-dom/client";
 import type { ReactFlowInstance } from "@xyflow/react";
 
+import { MAX_FIT_ZOOM } from "../components/canvas/fitView";
 import { applyThemeVars } from "../theme/devTheme";
-import { isViewerOptions, resolveViewerOptions, type ViewerOptions } from "./options";
+import { isViewerOptions, isViewerRuntime, resolveViewerOptions, type ViewerOptions } from "./options";
+import type { ViewerRuntime } from "./publicTypes";
 import "./viewer.css";
 
-import { mountViewer } from "./mountViewer";
+import { mountViewer, setViewerRuntime, viewerNodeStates } from "./mountViewer";
 
 // Standalone viewer bootstrap, intended to be served as a static page and embedded in an <iframe>.
 // The host page sends the topology over postMessage; we render it read-only. A handshake is used so
 // the host knows when to send: on load we post "clab-viewer:ready", then await "clab-viewer:render".
 //
-// Message in:  { type: "clab-viewer:render", yaml: string, annotations?: string, theme?: "light"|"dark", borderless?: boolean }
+// Message in:  { type: "clab-viewer:render", yaml: string, annotations?: string, theme?: "light"|"dark", borderless?: boolean, runtime?: ViewerRuntime }
+// Message in:  { type: "clab-viewer:runtime", runtime?: ViewerRuntime } replaces the state of the deployed lab, or clears it
 // Message out: { type: "clab-viewer:ready" }
+// Message out: { type: "clab-viewer:state", deployed: boolean, nodes: [...] } after the topology or its state is drawn
 //
 // For direct embedding/tests, set window.__CLAB_VIEWER__ = { yaml, annotations, theme } before load.
 // For iframe embedding, any parent origin is allowed by default. Restrict it with either
@@ -25,12 +29,18 @@ interface RenderMessage {
   theme?: "light" | "dark";
   borderless?: boolean;
   options?: ViewerOptions;
+  runtime?: ViewerRuntime | null;
 }
 
 interface ViewerWindow extends Window {
   __CLAB_VIEWER__?: RenderMessage;
   __CLAB_VIEWER_PARENT_ORIGIN__?: string;
   __CLAB_VIEWER_ALLOWED_ORIGINS__?: string[];
+}
+
+/** A lab that is not deployed has no runtime; a host may say so with null. */
+function isOptionalRuntime(value: unknown): value is ViewerRuntime | null | undefined {
+  return value === undefined || value === null || isViewerRuntime(value);
 }
 
 function isRenderMessage(data: unknown): data is RenderMessage {
@@ -42,7 +52,8 @@ function isRenderMessage(data: unknown): data is RenderMessage {
     ((data as { annotations?: unknown }).annotations === undefined || typeof (data as { annotations?: unknown }).annotations === "string") &&
     ((data as { theme?: unknown }).theme === undefined || ["light", "dark"].includes(String((data as { theme?: unknown }).theme))) &&
     ((data as { borderless?: unknown }).borderless === undefined || typeof (data as { borderless?: unknown }).borderless === "boolean") &&
-    isViewerOptions((data as { options?: unknown }).options)
+    isViewerOptions((data as { options?: unknown }).options) &&
+    isOptionalRuntime((data as { runtime?: unknown }).runtime)
   );
 }
 
@@ -106,6 +117,22 @@ function selectNode(id: string | null): void {
   send({ type: "clab-viewer:select", id });
 }
 
+/** The embedding page shows node states in its own panels; tell it what the canvas shows. */
+function sendState(): void {
+  send({ type: "clab-viewer:state", ...viewerNodeStates() });
+}
+
+/** Replaces the state of the deployed lab, or clears it; a state that does not validate is ignored. */
+function applyRuntime(runtime: unknown): void {
+  if (!isOptionalRuntime(runtime)) return;
+  try {
+    setViewerRuntime(runtime ?? undefined);
+    sendState();
+  } catch (error) {
+    renderError(error);
+  }
+}
+
 function renderError(error: unknown): void {
   send({ type: "clab-viewer:error", message: error instanceof Error ? error.message : "Unable to render topology" });
 }
@@ -123,6 +150,7 @@ function render(msg: Omit<RenderMessage, "type">): void {
       annotations: msg.annotations,
       theme: msg.theme,
       borderless: msg.borderless,
+      runtime: msg.runtime ?? undefined,
       viewerOptions: {
         ...options,
         onNodeSelect: selectNode,
@@ -130,7 +158,10 @@ function render(msg: Omit<RenderMessage, "type">): void {
           flow = instance;
         }
       },
-      onReady: (description) => send({ type: "clab-viewer:loaded", ...description }),
+      onReady: (description) => {
+        send({ type: "clab-viewer:loaded", ...description });
+        sendState();
+      },
       onError: renderError
     });
     setTheme(msg.theme ?? "dark");
@@ -146,7 +177,7 @@ window.addEventListener("message", (event: MessageEvent<unknown>) => {
     return;
   }
   if (typeof event.data !== "object" || event.data === null) return;
-  const message = event.data as { type?: string; theme?: string; id?: string; appearance?: ViewerOptions["appearance"] };
+  const message = event.data as { type?: string; theme?: string; id?: string; appearance?: ViewerOptions["appearance"]; runtime?: unknown };
   if (message.type === "clab-viewer:theme" && (message.theme === "light" || message.theme === "dark")) {
     setTheme(message.theme);
     if (message.appearance && isViewerOptions({ appearance: message.appearance })) {
@@ -157,8 +188,10 @@ window.addEventListener("message", (event: MessageEvent<unknown>) => {
         if (value) canvas?.style.setProperty(`--viewer-${key}`, value);
       }
     }
+  } else if (message.type === "clab-viewer:runtime") {
+    applyRuntime(message.runtime);
   } else if (message.type === "clab-viewer:fit") {
-    void flow?.fitView({ padding: fitPadding, duration: 0 });
+    void flow?.fitView({ padding: fitPadding, maxZoom: MAX_FIT_ZOOM, duration: 0 });
   } else if (message.type === "clab-viewer:focus" && typeof message.id === "string") {
     selectNode(message.id);
     void flow?.fitView({ nodes: [{ id: message.id }], padding: 1, maxZoom: 1.5 });
@@ -169,7 +202,7 @@ window.addEventListener("message", (event: MessageEvent<unknown>) => {
 let resizeFrame = 0;
 new ResizeObserver(() => {
   cancelAnimationFrame(resizeFrame);
-  resizeFrame = requestAnimationFrame(() => { void flow?.fitView({ padding: fitPadding, duration: 0 }); });
+  resizeFrame = requestAnimationFrame(() => { void flow?.fitView({ padding: fitPadding, maxZoom: MAX_FIT_ZOOM, duration: 0 }); });
 }).observe(container);
 
 const injected = viewerWindow.__CLAB_VIEWER__;

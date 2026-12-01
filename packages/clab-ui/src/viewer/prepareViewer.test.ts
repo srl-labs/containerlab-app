@@ -47,3 +47,41 @@ test("topologies without annotations show boxed nodes, saved annotations keep th
   assert.equal(prepareViewer(yaml).snapshot.annotations.viewerSettings?.nodeStyle, "boxed");
   assert.equal(prepareViewer(yaml, "{}").snapshot.annotations.viewerSettings?.nodeStyle, undefined);
 });
+
+test("a runtime marks the lab deployed and gives nodes and links their state", () => {
+  const yaml = `name: live
+topology:
+  nodes: {a: {kind: linux}, b: {kind: linux}, c: {kind: linux}}
+  links:
+    - endpoints: [a:eth1, b:eth1]
+    - endpoints: [b:eth2, c:eth1]
+`;
+  const { snapshot } = prepareViewer(yaml, undefined, {
+    nodes: [
+      { name: "a", state: "running", status: "Up 2 minutes (healthy)", ipv4Address: "172.20.20.2/24", interfaces: [{ name: "eth1", state: "up" }] },
+      // A host may name a node by its container.
+      { name: "clab-live-b", state: "exited", interfaces: [{ name: "eth1", state: "up" }, { name: "eth2", state: "down" }] }
+    ]
+  });
+  const node = (id: string) => snapshot.nodes.find(candidate => candidate.id === id)?.data as { state?: string; extraData?: Record<string, unknown> };
+  assert.equal(snapshot.deploymentState, "deployed");
+  assert.equal(node("a").state, "running");
+  assert.equal(node("a").extraData?.status, "Up 2 minutes (healthy)");
+  assert.equal(node("a").extraData?.mgmtIpv4Address, "172.20.20.2");
+  assert.equal(node("b").state, "exited");
+  assert.equal(node("c").state, "", "a node the runtime does not list has no state");
+  assert.equal(snapshot.edges[0].data?.linkStatus, "up");
+  assert.equal(snapshot.edges[1].data?.linkStatus, undefined, "a link needs the state of both ends");
+});
+
+test("a lab whose name is not text still gets the state of its nodes", () => {
+  const { snapshot } = prepareViewer("name: 2026\ntopology:\n  nodes: {a: {kind: linux}}\n", undefined, { nodes: [{ name: "a", state: "running" }] });
+  assert.equal((snapshot.nodes[0].data as { state?: string }).state, "running");
+});
+
+test("without a runtime the lab is not deployed and carries no state", () => {
+  const { snapshot } = prepareViewer("name: docs\ntopology:\n  nodes: {a: {kind: linux}, b: {kind: linux}}\n  links:\n    - endpoints: [a:eth1, b:eth1]\n");
+  assert.equal(snapshot.deploymentState, "undeployed");
+  assert.equal((snapshot.nodes[0].data as { state?: string }).state, "");
+  assert.equal(snapshot.edges[0].data?.linkStatus, undefined);
+});

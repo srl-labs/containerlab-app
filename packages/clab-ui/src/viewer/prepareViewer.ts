@@ -5,7 +5,11 @@ import type { TopologyAnnotations } from "../core/types/topology";
 import { isRecord } from "../core/utilities/typeHelpers";
 import { createNewLabAnnotations } from "../core/annotations/types";
 import { migrateGeneratedNetworkNodeAnnotations } from "../core/io/TopologyIO";
+import { getLabName } from "../core/parsing/utils";
+import type { HostRuntimeContainer } from "../host/contracts";
+import { createRuntimeContainerDataProvider } from "../topology/runtime";
 import { parseViewerSource } from "./describeTopology";
+import type { ViewerRuntime } from "./publicTypes";
 import { buildEdgeAnnotationLookup, findEdgeAnnotationInLookup } from "../annotations/edgeAnnotations";
 import { DEFAULT_ENDPOINT_LABEL_OFFSET, parseEndpointLabelOffset } from "../annotations/endpointLabelOffset";
 
@@ -16,13 +20,39 @@ function isAnnotations(value: unknown): value is TopologyAnnotations {
     (value.viewerSettings === undefined || isRecord(value.viewerSettings));
 }
 
-/** The same graph parser and legacy graph labels as the editor, with no host or file I/O. */
-export function prepareViewer(yaml: string, annotationsSource?: string) {
+/** The lab state as the containers of the lab, which is what the graph parser reads it from. */
+function runtimeContainers(runtime: ViewerRuntime, labName: string): HostRuntimeContainer[] {
+  return runtime.nodes.map(node => ({
+    name: node.name,
+    nodeName: node.name,
+    labName,
+    state: node.state,
+    status: node.status,
+    kind: "",
+    image: "",
+    ipv4Address: node.ipv4Address ?? "",
+    ipv6Address: node.ipv6Address ?? "",
+    interfaces: (node.interfaces ?? []).map(iface => ({
+      name: iface.name, alias: iface.alias ?? "", mac: "", mtu: 0, state: iface.state, type: ""
+    }))
+  }));
+}
+
+/**
+ * The same graph parser and legacy graph labels as the editor, with no host or file I/O.
+ * With a runtime the lab counts as deployed: nodes carry their state and links that of their ends.
+ */
+export function prepareViewer(yaml: string, annotationsSource?: string, runtime?: ViewerRuntime) {
   const { topology, description } = parseViewerSource(yaml);
   const value: unknown = annotationsSource !== undefined && annotationsSource.trim() !== "" ? JSON.parse(annotationsSource) : createNewLabAnnotations();
   if (!isAnnotations(value)) throw new Error("Topology annotations must be a JSON object with annotation arrays");
   migrateGeneratedNetworkNodeAnnotations(value, new Set(Object.keys(topology.topology?.nodes ?? {})));
-  const parsed = TopologyParser.parseToReactFlowFromParsed(topology, { annotations: value });
+  // The state names its nodes, not their lab: file every node under the name the parser looks them up with.
+  const labName = String(getLabName(topology));
+  const parsed = TopologyParser.parseToReactFlowFromParsed(topology, {
+    annotations: value,
+    ...(runtime ? { labName, containerDataProvider: createRuntimeContainerDataProvider(runtimeContainers(runtime, labName)) } : {})
+  });
   const annotations = applyGraphLabelMigrations(value, parsed.graphLabelMigrations);
   const edgeAnnotations = buildEdgeAnnotationLookup(annotations.edgeAnnotations);
   const defaultOffset = parseEndpointLabelOffset(annotations.viewerSettings?.endpointLabelOffset) ?? DEFAULT_ENDPOINT_LABEL_OFFSET;
@@ -54,7 +84,7 @@ export function prepareViewer(yaml: string, annotationsSource?: string) {
     annotationsContent: annotationsSource ?? "{}",
     labName: parsed.labName,
     mode: "view",
-    deploymentState: "undeployed",
+    deploymentState: runtime ? "deployed" : "undeployed",
     canUndo: false,
     canRedo: false
   };

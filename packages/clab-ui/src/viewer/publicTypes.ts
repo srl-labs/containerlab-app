@@ -11,6 +11,11 @@ export interface ViewerOptions {
   linkCurvature?: number;
   /** Highlight a hovered link and both of its nodes, and fade the other links. Off by default. */
   linkHover?: boolean;
+  /**
+   * Where nodes without a saved position go: a quick `force` layout (the default), or the
+   * layered `auto` layout of the Containerlab apps, which is loaded only when it is needed.
+   */
+  layout?: "force" | "auto";
   zoomOnScroll?: boolean;
   panOnDrag?: boolean;
   fitPadding?: number;
@@ -27,11 +32,42 @@ export interface ViewerNodeInfo {
   endLine: number;
 }
 
+/** One interface of a running node. */
+export interface ViewerRuntimeInterface {
+  /** Interface name as the link endpoint names it, e.g. `eth1`. */
+  name: string;
+  /** Operational state, e.g. `up` or `down`. */
+  state: string;
+  /** Another name the endpoint may use for the interface, e.g. `e1-1`. */
+  alias?: string;
+}
+
+/** A node of the lab as it runs. */
+export interface ViewerRuntimeNode {
+  /** Node name as written in the topology, or the name of its container. */
+  name: string;
+  /** Container state, e.g. `running`, `exited` or `paused`. */
+  state: string;
+  /** Status line, e.g. `Up 5 minutes (healthy)`; tells a starting or unhealthy node. */
+  status?: string;
+  ipv4Address?: string;
+  ipv6Address?: string;
+  /** Interface states; a link shows up or down once both of its ends are known. */
+  interfaces?: ViewerRuntimeInterface[];
+}
+
+/** The state of a deployed lab. A node that is not listed shows as stopped. */
+export interface ViewerRuntime {
+  nodes: ViewerRuntimeNode[];
+}
+
 export interface MountViewerOptions {
   /** Raw containerlab YAML. */
   yaml: string;
   /** Raw annotations JSON, including saved positions and visual annotations. */
   annotations?: string;
+  /** The state of the deployed lab; leave it out for a lab that is not deployed. */
+  runtime?: ViewerRuntime;
   theme?: "light" | "dark";
   borderless?: boolean;
   viewerOptions?: ViewerOptions;
@@ -41,6 +77,8 @@ export interface MountViewerOptions {
 }
 
 export interface ViewerHandle {
+  /** Show a new state of the deployed lab, or none, without mounting the topology again. */
+  setRuntime(runtime?: ViewerRuntime): void;
   /** Dispose the viewer before removing its container or mounting another topology. */
   unmount(): void;
 }
