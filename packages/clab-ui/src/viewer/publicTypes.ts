@@ -18,6 +18,13 @@ export interface ViewerOptions {
    */
   hoverCards?: boolean;
   /**
+   * Let the reader move the devices and networks of the topology. A node that is dropped snaps
+   * to the grid, as it does in the Containerlab apps; texts, shapes and groups stay where they
+   * are. The positions are not saved: drawing the topology again puts the nodes back. Off by
+   * default.
+   */
+  nodeDrag?: boolean;
+  /**
    * How a topology without saved positions is laid out: a quick `force` layout (the default), or
    * the layered `auto` layout of the Containerlab apps, which is loaded only when it is needed.
    * A saved layout stays as it is; nodes it holds no position for are set below it.

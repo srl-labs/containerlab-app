@@ -38,6 +38,8 @@ Pass saved annotations as a JSON string in the `annotations` attribute. Attribut
 
 To show a deployed lab, point `runtime-src` at a URL that returns its state as JSON, `{ "nodes": [{ "name": "client", "state": "running" }] }`, or call the element's `setRuntime()`. Stopped nodes get a badge, links take the color of their interfaces' state, also where the page sets a link color, and the footer counts the running nodes. A state of `null` says that the lab is not deployed, and every node shows so. Add `hover-cards` for a card with the details and the state of the node or link the pointer rests on.
 
+Add `node-drag` to let the reader move the nodes around. A node that is dropped snaps to the grid; the positions are not saved, so loading the page again puts the nodes back.
+
 Static files are also addressable through `@containerlab/clab-viewer/static/*`, for example `require.resolve("@containerlab/clab-viewer/static/viewer.html")` in a build script. Copy the full directory rather than bundling `component.mjs` on its own.
 
 ## JavaScript API

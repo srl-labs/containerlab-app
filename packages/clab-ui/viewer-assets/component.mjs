@@ -134,6 +134,7 @@ export class ClabTopology extends HTMLElement {
       this.querySelector(selector).hidden = !booleanOption(this, option, option !== "inspector" && !this.borderless);
     }
     this.querySelector(".clab-hint").textContent = [
+      booleanOption(this, "node-drag", false) ? "Drag a node to move it" : "",
       booleanOption(this, "pan", true) ? "Drag to pan" : "",
       booleanOption(this, "zoom", true) ? "Scroll to zoom" : ""
     ].filter(Boolean).join(" · ");
@@ -276,7 +277,7 @@ export class ClabTopology extends HTMLElement {
   viewerOptions() {
     const styles = getComputedStyle(this);
     const options = { appearance: {} };
-    for (const [attribute, key] of Object.entries({ controls: "controls", transparent: "transparent", "node-labels": "nodeLabels", "link-hover": "linkHover", "hover-cards": "hoverCards", zoom: "zoomOnScroll", pan: "panOnDrag" })) {
+    for (const [attribute, key] of Object.entries({ controls: "controls", transparent: "transparent", "node-labels": "nodeLabels", "link-hover": "linkHover", "hover-cards": "hoverCards", "node-drag": "nodeDrag", zoom: "zoomOnScroll", pan: "panOnDrag" })) {
       if (this.hasAttribute(attribute)) options[key] = booleanOption(this, attribute, true);
     }
     if (["dots", "lines", "none"].includes(this.getAttribute("grid"))) options.background = this.getAttribute("grid");

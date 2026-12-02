@@ -72,7 +72,7 @@ try {
   fs.writeFileSync(path.join(temporary, "consumer.ts"), `
     import { mountViewer, type MountViewerOptions, type ViewerHandle, type ViewerNodeInfo, type ViewerOptions, type ViewerRuntime } from "@containerlab/clab-viewer";
     import "@containerlab/clab-viewer/styles.css";
-    const options: ViewerOptions = { background: "lines", hoverCards: true, onNodeSelect: id => { document.body.dataset.selected = id ?? ""; } };
+    const options: ViewerOptions = { background: "lines", hoverCards: true, nodeDrag: true, onNodeSelect: id => { document.body.dataset.selected = id ?? ""; } };
     const input: MountViewerOptions = {
       yaml: ${JSON.stringify(yaml)}, theme: "light", viewerOptions: options,
       onReady: ({ nodes, links }) => {
@@ -132,7 +132,7 @@ try {
     </head><body>
     <clab-topology id="first" title="First" view="split" theme="light" loading="eager"><pre>${yaml}</pre></clab-topology>
     <clab-topology id="second" title="Second" theme="dark" loading="eager"><pre>${yaml.replaceAll("client", "other")}</pre></clab-topology>
-    <clab-topology id="live" title="Live" layout="auto" inspector hover-cards loading="eager" runtime-src="./runtime.json" runtime-interval="1"><pre>${yaml}</pre></clab-topology>
+    <clab-topology id="live" title="Live" layout="auto" inspector hover-cards node-drag loading="eager" runtime-src="./runtime.json" runtime-interval="1"><pre>${yaml}</pre></clab-topology>
     <clab-topology id="undeployed" title="Not deployed" inspector loading="eager" runtime-src="./undeployed.json" runtime-interval="1"><pre>${yaml}</pre></clab-topology>
     <clab-topology id="unusable" title="Unusable state" loading="eager" runtime-src="./unusable.json" runtime-interval="1"><pre>${yaml}</pre></clab-topology>
     <clab-topology id="bridged" title="Bridged" inspector loading="eager" runtime-src="./bridged.json" runtime-interval="1"><pre>${bridgedYaml}</pre></clab-topology>
@@ -227,8 +227,24 @@ try {
   await expect(page.locator(".react-flow__node-free-shape-node")).toHaveCount(2);
   await expect(page.locator(".react-flow__node-free-text-node")).toHaveCount(8);
   await expect(page.getByText("Packet walk", { exact: true })).toBeVisible();
+  // With nodeDrag the devices of the lab can be moved; its groups, shapes and texts stay.
+  await expect(page.locator(".react-flow__node-topology-node.draggable")).not.toHaveCount(0);
+  await expect(page.locator(".react-flow__node.draggable:not(.react-flow__node-topology-node, .react-flow__node-network-node)")).toHaveCount(0);
 
   await page.goto(`${url}/nested/`);
+  /** Presses a node, moves the pointer and lets go. Tells where the canvas had the node, and where it has it now. */
+  const dragNode = async (frame, id, dx, dy) => {
+    const node = frame.locator(`.react-flow__node[data-id="${id}"]`);
+    const place = () => node.evaluate(element => { const matrix = new DOMMatrix(getComputedStyle(element).transform); return [matrix.e, matrix.f]; });
+    const before = await place();
+    await node.hover();
+    const box = await node.boundingBox();
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy, { steps: 8 });
+    await page.mouse.up();
+    await page.mouse.move(0, 0);
+    return { before, place };
+  };
   // A state source the viewer cannot use leaves the topology drawn, without a state.
   for (const id of ["first", "second", "live", "undeployed", "unusable", "bridged", "colored", "hanging"]) {
     await expect(page.locator(`#${id}`)).toHaveAttribute("data-loaded", "true");
@@ -252,6 +268,17 @@ try {
   await expect(page.frameLocator("#live iframe").getByTestId("node-hover-card-state")).toHaveAttribute("data-state", "ready");
   await expect(page.frameLocator("#live iframe").getByTestId("node-hover-card-ipv4")).toHaveText("172.20.20.3");
   await page.mouse.move(0, 0);
+  // With node-drag a node goes where it is dropped, on the grid, without being inspected, and
+  // stays there when the next state of the lab arrives.
+  await expect(page.locator("#live .clab-hint")).toHaveText("Drag a node to move it · Drag to pan · Scroll to zoom");
+  await page.locator("#live select").selectOption("");
+  const moved = await dragNode(page.frameLocator("#live iframe"), "client", 130, 70);
+  await expect.poll(moved.place).not.toEqual(moved.before);
+  const dropped = await moved.place();
+  assert.deepEqual(dropped.map(value => value % 20), [0, 0], "a dropped node snaps to the grid");
+  await expect(page.locator("#live select")).toHaveValue("");
+  await page.waitForTimeout(1500);
+  assert.deepEqual(await moved.place(), dropped, "a new state of the lab leaves a moved node where it is");
   // A source that answers null says that its lab is not deployed, and every node shows so.
   await expect(page.locator("#undeployed")).not.toHaveAttribute("data-live");
   await expect(page.locator("#undeployed .clab-counts")).toHaveText("2 nodes · 1 links · not deployed");
@@ -263,6 +290,11 @@ try {
   await page.waitForTimeout(800);
   await expect(page.frameLocator("#undeployed iframe").getByTestId("node-hover-card")).toHaveCount(0);
   await page.mouse.move(0, 0);
+  // Without node-drag the nodes stay where they are: dragging one pans the canvas.
+  await expect(page.locator("#undeployed .clab-hint")).toHaveText("Drag to pan · Scroll to zoom");
+  const fixed = await dragNode(page.frameLocator("#undeployed iframe"), "client", 130, 70);
+  await page.waitForTimeout(300);
+  assert.deepEqual(await fixed.place(), fixed.before, "a node cannot be moved unless the viewer is asked to allow it");
   await expect(page.locator("#second")).not.toHaveAttribute("data-live");
   await expect(page.locator("#unusable")).not.toHaveAttribute("data-live");
   await expect(page.locator("#unusable .clab-counts")).toHaveText("2 nodes · 1 links");

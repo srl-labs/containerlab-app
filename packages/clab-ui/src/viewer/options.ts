@@ -7,17 +7,25 @@ export interface ViewerOptions extends PublicViewerOptions {
   onInit?: (instance: ReactFlowInstance) => void;
 }
 
+/** What a page turns on: each of these is off unless it is asked for. */
+function optIns(options: ViewerOptions) {
+  return {
+    controls: options.controls ?? false,
+    linkHover: options.linkHover ?? false,
+    hoverCards: options.hoverCards ?? false,
+    nodeDrag: options.nodeDrag ?? false
+  };
+}
+
 export function resolveViewerOptions(options: ViewerOptions = {}, borderless = false) {
   const fitPadding = options.fitPadding ?? 0.25;
   return {
     ...options,
-    controls: options.controls ?? false,
+    ...optIns(options),
     background: options.background ?? (borderless ? "none" : "dots"),
     transparent: options.transparent ?? borderless,
     nodeLabels: options.nodeLabels ?? true,
     layout: options.layout ?? "force",
-    linkHover: options.linkHover ?? false,
-    hoverCards: options.hoverCards ?? false,
     zoomOnScroll: options.zoomOnScroll ?? true,
     panOnDrag: options.panOnDrag ?? true,
     fitPadding: Number.isFinite(fitPadding) ? Math.min(2, Math.max(0, fitPadding)) : 0.25
@@ -48,7 +56,7 @@ export function isViewerOptions(value: unknown): value is ViewerOptions | undefi
   if (value === undefined) return true;
   if (!isRecord(value)) return false;
   const options = value;
-  for (const key of ["controls", "transparent", "nodeLabels", "linkHover", "hoverCards", "zoomOnScroll", "panOnDrag"]) {
+  for (const key of ["controls", "transparent", "nodeLabels", "linkHover", "hoverCards", "nodeDrag", "zoomOnScroll", "panOnDrag"]) {
     if (options[key] !== undefined && typeof options[key] !== "boolean") return false;
   }
   for (const [key, choices] of Object.entries(CHOICES)) {

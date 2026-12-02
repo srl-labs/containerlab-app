@@ -23,6 +23,7 @@ Use a `clab` code fence at the top level of a Markdown page. Option values conta
 | `link-curvature` | Saved annotations, otherwise `0.5` | How far `curve` links swing out, from `0.2` (almost diagonal) to `1` (a deep S) |
 | `link-hover` | `false` | Highlight a hovered link and both of its devices, and fade the other links |
 | `hover-cards` | `false` | Show a card with the details of the device or link the pointer rests on: kind and image, the ends of a link, and with a [lab state](#live-state) the state and the management addresses |
+| `node-drag` | `false` | Let the reader move devices and networks by dragging them. A node that is dropped snaps to the grid, as it does in the apps; texts, shapes and groups stay where they are. The positions are not saved: loading the page again puts the nodes back |
 | `zoom`, `pan` | `true` | Enable wheel/pinch zoom and dragging the canvas independently. Use `zoom="false"` to let the page scroll over the diagram. |
 | `fit-padding` | `0.25` | Space around the fitted graph, from `0` to `2` |
 | `layout` | `force` | How a topology without saved positions is laid out: a quick `force` layout, or `auto` for the layered layout of the apps, which loads on demand. A saved layout stays as it is; nodes added to the topology since are set below it |
@@ -208,6 +209,7 @@ frame.contentWindow.postMessage({
     linkCurvature: 0.5, // curve links only, from 0.2 to 1
     linkHover: true,
     hoverCards: true,
+    nodeDrag: true, // let the reader move devices and networks
     layout: "auto", // "force" or "auto", for a topology without saved positions
     zoomOnScroll: false,
     panOnDrag: true,

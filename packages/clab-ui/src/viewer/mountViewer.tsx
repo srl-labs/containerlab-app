@@ -22,9 +22,17 @@ export interface MountViewerOptions extends PublicMountViewerOptions {
 /** The topology on the canvas, kept to apply a new lab state to it. Direct mounts share stores. */
 let mounted: { yaml: string; annotations?: string; runtime?: string } | null = null;
 
-/** Per-node annotation flags otherwise override React Flow's read-only canvas props. */
-function lockNodes(): void {
-  useGraphStore.getState().setNodes(nodes => nodes.map(node => ({ ...node, draggable: false, connectable: false, deletable: false })));
+/**
+ * Per-node annotation flags otherwise override React Flow's read-only canvas props. A viewer
+ * asked to let its nodes be moved frees the devices and networks of the lab, nothing else.
+ */
+function lockNodes(nodeDrag: boolean): void {
+  useGraphStore.getState().setNodes(nodes => nodes.map(node => ({
+    ...node,
+    draggable: nodeDrag && (node.type === "topology-node" || node.type === "network-node"),
+    connectable: false,
+    deletable: false
+  })));
 }
 
 /**
@@ -125,8 +133,8 @@ export function mountViewer(container: Element, options: MountViewerOptions): Ro
   mounted = current;
   useTopoViewerStore.setState(useTopoViewerStore.getInitialState());
   const needsLayout = applySnapshotToStores(snapshot);
-  lockNodes();
   const resolved = resolveViewerOptions(options.viewerOptions, options.borderless);
+  lockNodes(resolved.nodeDrag);
   useTopoViewerStore.setState({
     isLocked: true,
     selectedNode: null,
@@ -169,7 +177,7 @@ export function mountViewer(container: Element, options: MountViewerOptions): Ro
   const isCurrent = (): boolean => !unmounted && mounted === current;
   void applyAutoLayout(isCurrent).then(() => {
     if (!isCurrent()) return;
-    lockNodes();
+    lockNodes(resolved.nodeDrag);
     render();
   });
   return root;

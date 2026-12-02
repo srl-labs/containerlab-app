@@ -51,6 +51,9 @@ html[data-clab-theme="light"] {
 .clab-viewer-canvas .react-flow__node:focus-visible { outline-color: var(--viewer-accent, #51b6e8); }
 .react-flow__controls-button:hover { background: var(--vscode-input-background); }
 .react-flow__node-topology-node { cursor: pointer !important; }
+/* A node that can be moved says so. */
+.react-flow__node.draggable { cursor: grab !important; }
+.react-flow__node.draggable.dragging { cursor: grabbing !important; }
 .topology-node-label {
   background: var(--viewer-background, var(--vscode-editor-background)) !important;
   color: var(--viewer-foreground, var(--vscode-editor-foreground)) !important;
