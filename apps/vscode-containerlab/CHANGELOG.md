@@ -1,5 +1,10 @@
 # Change Log
 
+## [0.28.1] - 2026-12-02
+
+- With containerlab 0.83, SR Linux and SR-SIM nodes are listed once in the running labs, with their management address, instead of a second `<node>-netns` entry for the container holding the node's network.
+- With no folder open, such as on a fresh host over Remote-SSH, containerlab commands run again when `~/.clab` does not exist yet, instead of reporting that containerlab was not found and its version could not be detected.
+
 ## [0.28.0] - 2026-11-26
 
 - Lab guides: a `.clab.md` file next to a topology, such as `srl-pair.clab.md` beside `srl-pair.clab.yml`, shows as a step-by-step guide in the topology view's **Guide** tab. Its code blocks run their command on the lab's nodes (`exec=srl1,srl2`) or type their lines into a node's shell (`terminal=srl1`), each after asking the first time (or once for the whole guide), and every block has a checkmark to follow progress. The guide reloads when its file changes, and a lab without one offers **Create guide**, which writes a first guide with the lab's node names.
