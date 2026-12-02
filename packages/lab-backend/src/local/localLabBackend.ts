@@ -79,6 +79,7 @@ import {
 import { LocalFcling } from "./fcling.ts";
 import { LocalLifecycle } from "./lifecycle.ts";
 import {
+  commandFolder,
   containerRuntimeCli,
   resolveLocalOptions,
   type LocalLabBackendOptions,
@@ -374,7 +375,7 @@ export class LocalLabBackend implements LabBackend {
       const args = ["save", "-r", "c9s", "--name", lab.labName, ...(copyDir ? [`--copy=${copyDir}`] : [])];
       const [file, commandArgs] = containerlabCommand(this.options, args);
       const result = await runChecked(file, commandArgs, {
-        cwd: this.options.workspaceRoot,
+        cwd: await commandFolder(this.options),
         env: await this.labEnv(lab.labName),
         timeoutMs: 10 * 60_000
       });

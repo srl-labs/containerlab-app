@@ -21,7 +21,7 @@ import type {
 } from "../contract/dto.ts";
 import { LabBackendError } from "../contract/errors.ts";
 import { filterLifecycleLine } from "./lifecycle.ts";
-import type { ResolvedLocalOptions } from "./options.ts";
+import { commandFolder, type ResolvedLocalOptions } from "./options.ts";
 import {
   containerlabCommand,
   lastContainerlabError,
@@ -75,8 +75,8 @@ function labArgs(lab: LocalLabRef): string[] {
   return lab.topology ? ["-t", lab.topology] : ["--name", lab.labName];
 }
 
-function labCwd(options: ResolvedLocalOptions, lab: LocalLabRef): string {
-  return lab.topology ? path.dirname(lab.topology) : options.workspaceRoot;
+async function labCwd(options: ResolvedLocalOptions, lab: LocalLabRef): Promise<string> {
+  return lab.topology ? path.dirname(lab.topology) : commandFolder(options);
 }
 
 function failure(action: string, result: CommandResult): LabBackendError {
@@ -130,7 +130,7 @@ export async function localExec(
     for (const label of [...labels, ...extraLabels]) args.push("--label", label);
     const [file, commandArgs] = containerlabCommand(options, args);
     const result = await runCommand(file, commandArgs, {
-      cwd: labCwd(options, lab),
+      cwd: await labCwd(options, lab),
       env: options.env,
       timeoutMs: 10 * 60_000
     });
@@ -164,7 +164,7 @@ export async function localNodesAction(
   const args = [action, "-r", options.runtime, ...labArgs(lab), "--node", nodes.join(",")];
   const [file, commandArgs] = containerlabCommand(options, args);
   const result = await runCommand(file, commandArgs, {
-    cwd: labCwd(options, lab),
+    cwd: await labCwd(options, lab),
     env: options.env,
     timeoutMs: 10 * 60_000
   });
@@ -185,7 +185,7 @@ export async function localInspectDetails(
   const args = ["inspect", "-r", options.runtime, ...labArgs(lab), "--details"];
   const [file, commandArgs] = containerlabCommand(options, args);
   const result = await runCommand(file, commandArgs, {
-    cwd: labCwd(options, lab),
+    cwd: await labCwd(options, lab),
     env: options.env,
     timeoutMs: 60_000
   });

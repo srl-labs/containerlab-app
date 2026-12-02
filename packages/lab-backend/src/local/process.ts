@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { statSync } from "node:fs";
 import readline from "node:readline";
 
 import { LabBackendError } from "../contract/errors.ts";
@@ -25,13 +26,27 @@ export function stripAnsi(value: string): string {
   return value.replace(ANSI_PATTERN, "");
 }
 
-export function spawnError(file: string, error: NodeJS.ErrnoException): LabBackendError {
+export function spawnError(file: string, error: NodeJS.ErrnoException, cwd?: string): LabBackendError {
+  // spawn reports a missing working folder as ENOENT too, as if the program were missing.
+  if (error.code === "ENOENT" && cwd !== undefined && !isDirectory(cwd)) {
+    return new LabBackendError(`Failed to run ${file}: the folder ${cwd} does not exist.`, 500, {
+      cause: error
+    });
+  }
   if (error.code === "ENOENT") {
     return new LabBackendError(`${file} was not found. Install it or set its path.`, 503, {
       cause: error
     });
   }
   return new LabBackendError(`Failed to run ${file}: ${error.message}`, 500, { cause: error });
+}
+
+function isDirectory(folder: string): boolean {
+  try {
+    return statSync(folder).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 /** Runs a command to completion and collects its output. */
@@ -46,7 +61,7 @@ export function runCommand(file: string, args: string[], options: RunOptions = {
         timeout: options.timeoutMs
       });
     } catch (error) {
-      reject(spawnError(file, error as NodeJS.ErrnoException));
+      reject(spawnError(file, error as NodeJS.ErrnoException, options.cwd));
       return;
     }
     const stdout: Buffer[] = [];
@@ -58,7 +73,7 @@ export function runCommand(file: string, args: string[], options: RunOptions = {
         reject(new LabBackendError(`${file} was cancelled`, 499, { cause: error }));
         return;
       }
-      reject(spawnError(file, error));
+      reject(spawnError(file, error, options.cwd));
     });
     child.on("close", (code) => {
       resolve({
@@ -149,7 +164,7 @@ export function spawnLines(file: string, args: string[], options: RunOptions = {
     try {
       child = spawn(file, args, { cwd: options.cwd, env: options.env });
     } catch (error) {
-      reject(spawnError(file, error as NodeJS.ErrnoException));
+      reject(spawnError(file, error as NodeJS.ErrnoException, options.cwd));
       return;
     }
     child.stdin.end();
@@ -198,7 +213,7 @@ export function spawnLines(file: string, args: string[], options: RunOptions = {
     }
 
     child.once("spawn", () => resolve({ lines: lines(), exit, kill }));
-    child.once("error", (error: NodeJS.ErrnoException) => reject(spawnError(file, error)));
+    child.once("error", (error: NodeJS.ErrnoException) => reject(spawnError(file, error, options.cwd)));
   });
 }
 

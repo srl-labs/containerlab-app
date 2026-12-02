@@ -55,7 +55,7 @@ export function startScriptProcess(
         stdio: ["ignore", "pipe", "pipe"]
       });
     } catch (error) {
-      reject(spawnError(file, error as NodeJS.ErrnoException));
+      reject(spawnError(file, error as NodeJS.ErrnoException, options.cwd));
       return;
     }
 
@@ -182,7 +182,7 @@ export function startScriptProcess(
     child.once("error", (error: NodeJS.ErrnoException) => {
       clearTimeout(timeout);
       options.signal?.removeEventListener("abort", abort);
-      reject(spawnError(file, error));
+      reject(spawnError(file, error, options.cwd));
     });
   });
 }
