@@ -1,3 +1,4 @@
+import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -200,6 +201,15 @@ export function resolveLocalOptions(options: LocalLabBackendOptions = {}): Resol
     // A c9s lab has no host to run on, and this machine is not it.
     hostScripts: runtime !== "c9s" && options.hostScripts !== false
   };
+}
+
+/**
+ * The folder to run commands that need no lab folder in: the workspace, or the
+ * home folder while the workspace does not exist yet (e.g. a fresh `~/.clab`).
+ */
+export async function commandFolder(options: Pick<ResolvedLocalOptions, "workspaceRoot">): Promise<string> {
+  const stat = await fs.stat(options.workspaceRoot).catch(() => undefined);
+  return stat?.isDirectory() === true ? options.workspaceRoot : os.homedir();
 }
 
 /**

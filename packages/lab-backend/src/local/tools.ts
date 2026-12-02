@@ -32,14 +32,14 @@ import { FCLING_IMAGE, FCLING_REPORT_COLUMNS, fclingGnmiPortArgs } from "@contai
 
 import { LabBackendError } from "../contract/errors.ts";
 import { gottyOptionsError, sshxReadOnlyLink } from "../shareOptions.ts";
-import { containerRuntimeCli, imageRuntimeCli, type ResolvedLocalOptions } from "./options.ts";
+import { commandFolder, containerRuntimeCli, imageRuntimeCli, type ResolvedLocalOptions } from "./options.ts";
 import { containerlabCommand, lastContainerlabError, runChecked, runCommand, stripAnsi } from "./process.ts";
 
 const STARTED_AT = new Date();
 
-function clab(options: ResolvedLocalOptions, args: string[], timeoutMs = 120_000) {
+async function clab(options: ResolvedLocalOptions, args: string[], timeoutMs = 120_000) {
   const [file, commandArgs] = containerlabCommand(options, args);
-  return runChecked(file, commandArgs, { env: options.env, timeoutMs, cwd: options.workspaceRoot });
+  return runChecked(file, commandArgs, { env: options.env, timeoutMs, cwd: await commandFolder(options) });
 }
 
 /** `containerlab version`, in clab-api-server's `versionInfo` layout. */

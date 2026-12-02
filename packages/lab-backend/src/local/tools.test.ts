@@ -234,3 +234,17 @@ test("GoTTY passes credentials and shell, and keeps the password out of errors",
     (error: Error) => !error.message.includes("S3cret") && error.message.includes("***")
   );
 });
+
+test("version runs from the home folder while the workspace does not exist yet", async (t) => {
+  const root = await temporaryDirectory(t);
+  const binary = await fakeContainerlab(root, {
+    stdout: "    version: 0.73.0\n     commit: abc123",
+    script: `pwd > "${root}/cwd"`
+  });
+  const backend = new LocalLabBackend({ workspaceRoot: path.join(root, "missing", ".clab"), binaryPath: binary });
+
+  const result = await backend.version();
+
+  assert.match(result.versionInfo, /^version: 0\.73\.0$/m);
+  assert.equal((await fs.readFile(path.join(root, "cwd"), "utf8")).trim(), await fs.realpath(os.homedir()));
+});

@@ -16,7 +16,7 @@ import type {
 } from "../contract/backend.ts";
 import type { InspectAllLabsResponse, LifecycleActionResult } from "../contract/dto.ts";
 import { LabBackendError } from "../contract/errors.ts";
-import type { ResolvedLocalOptions } from "./options.ts";
+import { commandFolder, type ResolvedLocalOptions } from "./options.ts";
 import {
   containerlabCommand,
   lastContainerlabError,
@@ -173,7 +173,7 @@ export class LocalLifecycle {
     options: LifecycleRunOptions,
     extraArgs: string[] = []
   ): Promise<PreparedCommand> {
-    const { runtime, deployExtraArgs, destroyExtraArgs, workspaceRoot } = this.context.options;
+    const { runtime, deployExtraArgs, destroyExtraArgs } = this.context.options;
     const topology = await this.topologyFor(action, lab);
     // c9s deploys again to apply a changed topology: the plan is deploy's dry run.
     const verb = runtime === "c9s" && action === "apply" ? "deploy" : ACTION_VERBS[action];
@@ -220,7 +220,10 @@ export class LocalLifecycle {
     } else {
       args.push("--name", lab.labName);
     }
-    const cwd = byFile && !/^[a-z][a-z0-9+.-]*:\/\//i.test(topology) ? path.dirname(topology) : workspaceRoot;
+    const cwd =
+      byFile && !/^[a-z][a-z0-9+.-]*:\/\//i.test(topology)
+        ? path.dirname(topology)
+        : await commandFolder(this.context.options);
     const env =
       lab.labName && this.context.labEnv ? await this.context.labEnv(lab.labName) : this.context.options.env;
     return { args, cwd, labName: lab.labName, env };
