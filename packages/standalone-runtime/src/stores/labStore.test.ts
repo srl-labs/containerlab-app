@@ -727,3 +727,61 @@ test("replaceLabSnapshot refreshes state and drops stale containers", () => {
   assert.equal(container?.status, "Up 2 seconds");
   assert.equal(container?.nodeName, "srl1");
 });
+
+function srlEvent(name: string, attributes: Record<string, string>, action = "running") {
+  return {
+    type: "container",
+    action,
+    attributes: {
+      name: `clab-demo-${name}`,
+      containerlab: "demo",
+      "clab-topo-file": "/labs/demo.clab.yml",
+      "clab-node-name": name,
+      "clab-node-kind": "nokia_srlinux",
+      state: "running",
+      status: "Up 2 hours",
+      ...attributes
+    }
+  };
+}
+
+const LEAF1_HOLDER = {
+  "clab-internal-node": "true",
+  "clab-root-node-name": "leaf1",
+  "clab-root-node-longname": "clab-demo-leaf1",
+  mgmt_ipv4: "10.58.2.11/24"
+};
+
+test("network namespace holders are not listed; their node shows their address", () => {
+  const store = useLabStore.getState();
+
+  // The holder is created before the node.
+  store.processEvent(ENDPOINT_ID, srlEvent("leaf1-netns", LEAF1_HOLDER));
+  assert.equal(useLabStore.getState().labs.size, 0);
+
+  store.processEvent(ENDPOINT_ID, srlEvent("leaf1", {}));
+  store.processEvent(ENDPOINT_ID, {
+    type: "interface",
+    action: "snapshot",
+    attributes: { name: "clab-demo-leaf1-netns", lab: "demo", ifname: "e1-1", state: "up" }
+  });
+
+  const containers = [...firstLab().containers.values()];
+  assert.deepEqual(
+    containers.map(({ name, ipv4Address }) => ({ name, ipv4Address })),
+    [{ name: "clab-demo-leaf1", ipv4Address: "10.58.2.11/24" }]
+  );
+});
+
+test("a node listed before its holder takes the holder's address when it arrives", () => {
+  const store = useLabStore.getState();
+
+  store.processEvent(ENDPOINT_ID, srlEvent("leaf1", {}));
+  store.processEvent(ENDPOINT_ID, srlEvent("leaf1-netns", LEAF1_HOLDER));
+  assert.equal(firstLab().containers.get("clab-demo-leaf1")?.ipv4Address, "10.58.2.11/24");
+
+  // Later node events carry no address and keep the holder's.
+  store.processEvent(ENDPOINT_ID, srlEvent("leaf1", { status: "Up 3 hours" }));
+  assert.equal(firstLab().containers.get("clab-demo-leaf1")?.ipv4Address, "10.58.2.11/24");
+  assert.equal(firstLab().containers.size, 1);
+});

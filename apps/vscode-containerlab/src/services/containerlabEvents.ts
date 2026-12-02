@@ -374,8 +374,9 @@ function buildLabels(
   if (isString(attributes["clab-node-group"])) {
     labels["clab-node-group"] = attributes["clab-node-group"];
   }
-  if (isString(attributes["clab-root-node-name"])) {
-    labels["clab-root-node-name"] = attributes["clab-root-node-name"];
+  for (const key of ["clab-root-node-name", "clab-root-node-longname", "clab-internal-node"]) {
+    const value = attributes[key];
+    if (isString(value)) labels[key] = value;
   }
   return labels;
 }

@@ -77,18 +77,51 @@ function toClabContainerRecord(container: Docker.ContainerInfo): ClabContainerRe
   };
 }
 
+function isInternalContainer(container: Docker.ContainerInfo): boolean {
+  return container.Labels["clab-internal-node"] === "true";
+}
+
+/**
+ * The record of a node that joined the network namespace of an internal holder
+ * container (SR Linux and SR-SIM nodes since containerlab 0.83): the runtime
+ * reports no management address for it, so it takes the holder's addressing.
+ */
+function withHolderNetwork(
+  record: ClabContainerRecord,
+  holder: ClabContainerRecord | undefined
+): ClabContainerRecord {
+  if (!holder || record.ipv4_address !== "N/A" || record.ipv6_address !== "N/A") return record;
+  const { mgmt_network: network, ports } = holder;
+  return {
+    ...record,
+    ipv4_address: holder.ipv4_address,
+    ipv6_address: holder.ipv6_address,
+    ...(network === undefined ? {} : { mgmt_network: network }),
+    ...(ports && !record.ports ? { ports } : {})
+  };
+}
+
 /** Lists lab containers, grouped by lab name, without containerlab's internal helpers. */
 export async function inspectLabs(docker: Docker, labName?: string): Promise<InspectAllLabsResponse> {
   const containers = await docker.listContainers({
     all: true,
     filters: { label: [labName ? `containerlab=${labName}` : "containerlab"] }
   });
+  // Network namespace holders, by lab and the topology node they hold it for.
+  const holders = new Map<string, ClabContainerRecord>();
+  for (const container of containers) {
+    const root = container.Labels["clab-root-node-name"];
+    if (!isInternalContainer(container) || !root) continue;
+    const record = toClabContainerRecord(container);
+    holders.set(`${record.lab_name}/${root}`, record);
+  }
   const labs: Record<string, ClabContainerRecord[]> = {};
   for (const container of containers) {
-    if (container.Labels["clab-internal-node"] === "true") continue;
+    if (isInternalContainer(container)) continue;
     const record = toClabContainerRecord(container);
     if (!record.lab_name) continue;
-    (labs[record.lab_name] ??= []).push(record);
+    const holder = holders.get(`${record.lab_name}/${record.rootNodeName ?? record.nodeName}`);
+    (labs[record.lab_name] ??= []).push(withHolderNetwork(record, holder));
   }
   for (const records of Object.values(labs)) {
     records.sort((left, right) => left.name.localeCompare(right.name));

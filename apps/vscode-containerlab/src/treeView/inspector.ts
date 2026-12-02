@@ -32,6 +32,57 @@ function inspectedConnections(): LabConnection[] {
     );
 }
 
+const INTERNAL_NODE_LABEL = "clab-internal-node";
+const ROOT_NODE_LABEL = "clab-root-node-name";
+
+function hasMgmtAddress(container: c.ClabDetailedJSON): boolean {
+  const { IPv4addr, IPv6addr } = container.NetworkSettings;
+  return Boolean(IPv4addr) || Boolean(IPv6addr);
+}
+
+/**
+ * The labs without containerlab's internal helper containers, such as the
+ * holder of the network namespace an SR Linux or SR-SIM node runs in (since
+ * containerlab 0.83). The runtime reports no management address for a node
+ * that joined such a namespace, so it takes the addresses, network and
+ * published ports of its holder instead.
+ */
+export function foldInternalContainers(labs: LabsByName): LabsByName {
+  const result: LabsByName = {};
+  for (const [labName, containers] of Object.entries(labs)) {
+    const holders = new Map<string, c.ClabDetailedJSON>();
+    for (const container of containers) {
+      const root = container.Labels[ROOT_NODE_LABEL] ?? "";
+      if (container.Labels[INTERNAL_NODE_LABEL] === "true" && root !== "") {
+        holders.set(root, container);
+      }
+    }
+    const nodes = containers
+      .filter((container) => container.Labels[INTERNAL_NODE_LABEL] !== "true")
+      .map((container) => {
+        const holder = holders.get(
+          container.Labels[ROOT_NODE_LABEL] ?? container.Labels["clab-node-name"]
+        );
+        if (!holder || hasMgmtAddress(container)) return container;
+        return {
+          ...container,
+          NetworkSettings: { ...container.NetworkSettings, ...holder.NetworkSettings },
+          NetworkName: holder.NetworkName ?? container.NetworkName,
+          Ports: container.Ports.length > 0 ? container.Ports : holder.Ports
+        };
+      });
+    // The lab's topology file travels as a property of the container list.
+    const topoFile: unknown = Reflect.get(containers, "topo-file");
+    if (topoFile !== undefined) Reflect.set(nodes, "topo-file", topoFile);
+    result[labName] = nodes;
+  }
+  return result;
+}
+
+function setLabs(connectionId: string, labs: LabsByName): void {
+  labsByConnection.set(connectionId, foldInternalContainers(labs));
+}
+
 /** The running labs of a connection, as the last update saw them. */
 export function labsOf(connectionId: string): LabsByName | undefined {
   return labsByConnection.get(connectionId);
@@ -98,7 +149,7 @@ async function updateConnection(connection: LabConnection): Promise<void> {
     const backend = backendFor(connection);
     const stream = events.eventStreamFor(connection.id);
     await stream.ensure(backend, `${backend.scope}|${runtime}`);
-    labsByConnection.set(connection.id, stream.getGroupedContainers());
+    setLabs(connection.id, stream.getGroupedContainers());
     if (connection.kind === "api") manager?.setProblem(connection, undefined);
   } catch (err) {
     if (connection.kind === "api" && errorStatus(err) === 401) {
@@ -158,7 +209,7 @@ export function watchStreamLoss(onLocalRestarted: () => void): () => void {
 async function updateWithPolling(connection: LabConnection): Promise<void> {
   const poller = pollerFor(connection);
   await poller.ensure();
-  labsByConnection.set(connection.id, poller.getGroupedContainers());
+  setLabs(connection.id, poller.getGroupedContainers());
 }
 
 /** Updates the running labs of every connection the views show. */
@@ -201,12 +252,9 @@ export function refreshFromEventStream(): void {
   for (const connection of inspectedConnections()) {
     if (isPollingMode(connection.id)) {
       const poller = pollers.get(connection.id);
-      if (poller) labsByConnection.set(connection.id, poller.getGroupedContainers());
+      if (poller) setLabs(connection.id, poller.getGroupedContainers());
     } else {
-      labsByConnection.set(
-        connection.id,
-        events.eventStreamFor(connection.id).getGroupedContainers()
-      );
+      setLabs(connection.id, events.eventStreamFor(connection.id).getGroupedContainers());
     }
   }
 }
