@@ -12,15 +12,7 @@ import { extractNodeDisplayProps } from "../nodes/nodeDisplayProps";
 import { useNodeReadiness } from "../nodes/useNodeReadiness";
 
 import { CardTitle, Label, RowGrid, Value } from "./HoverCardParts";
-
-const READINESS_LABELS: Record<NodeReadiness, string> = {
-  ready: "Running",
-  starting: "Starting",
-  stopping: "Stopping",
-  unhealthy: "Unhealthy",
-  paused: "Paused",
-  stopped: "Stopped"
-};
+import { NOT_DEPLOYED_LABEL, READINESS_LABELS } from "./nodeHoverState";
 
 function readinessColor(readiness: NodeReadiness | undefined): string {
   switch (readiness) {
@@ -84,7 +76,7 @@ export function NodeHoverCardContent({ nodeId }: { nodeId: string }) {
     <>
       <CardTitle
         title={nodeName}
-        state={readiness ? READINESS_LABELS[readiness] : "Not deployed"}
+        state={readiness ? READINESS_LABELS[readiness] : NOT_DEPLOYED_LABEL}
         stateValue={readiness ?? "undeployed"}
         stateColor={readinessColor(readiness)}
         stateTestId="node-hover-card-state"

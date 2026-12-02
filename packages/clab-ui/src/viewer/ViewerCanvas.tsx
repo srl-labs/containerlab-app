@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useEffect, useRef } from "react";
 import {
   Background, BackgroundVariant, Controls, ReactFlow, ReactFlowProvider,
-  useNodesInitialized, useReactFlow
+  useNodesInitialized, useReactFlow, type Node
 } from "@xyflow/react";
 
 import { TopologyNode } from "../components/canvas/nodes/TopologyNode";
@@ -11,6 +11,7 @@ import { MAX_FIT_ZOOM } from "../components/canvas/fitView";
 import { IconBackgroundContext } from "../icons/iconInk";
 import { useGraphStore } from "../stores/graphStore";
 import { useTopoViewerStore } from "../stores/topoViewerStore";
+import { snapToGrid } from "../utils/grid";
 import type { resolveViewerOptions } from "./options";
 
 const edgeTypes = { "topology-edge": TopologyEdge };
@@ -24,7 +25,14 @@ const nodeTypes = {
   "traffic-rate-node": lazy(() => import("../components/canvas/nodes/TrafficRateNode").then(m => ({ default: m.TrafficRateNode }))),
   "script-button-node": lazy(() => import("../components/canvas/nodes/ScriptButtonNode").then(m => ({ default: m.ScriptButtonNode })))
 };
+// The card is fetched when a viewer asks for it, like the richer annotations.
+const HoverCard = lazy(() => import("./ViewerHoverCard"));
 type Options = ReturnType<typeof resolveViewerOptions>;
+
+/** A node that is dropped snaps to the grid, as it does in the apps. */
+function snapDroppedNodes(_event: unknown, _node: Node, dropped: Node[]): void {
+  useGraphStore.getState().onNodesChange(dropped.map(node => ({ type: "position", id: node.id, position: snapToGrid(node.position), dragging: false })));
+}
 
 function ViewportReady({ options, onReady }: { options: Options; onReady: () => void }) {
   const initialized = useNodesInitialized();
@@ -57,6 +65,7 @@ function Canvas({ options, onReady }: { options: Options; onReady: () => void })
   const onNodesChange = useGraphStore(state => state.onNodesChange);
   const onEdgesChange = useGraphStore(state => state.onEdgesChange);
   const appearance = options.appearance;
+  const canvas = useRef<HTMLDivElement>(null);
   const style: React.CSSProperties & Record<`--viewer-${string}`, string | undefined> = {
     "--viewer-background": options.transparent ? "transparent" : appearance?.background,
     // Link labels and line outlines need a solid color even on a transparent canvas.
@@ -70,11 +79,13 @@ function Canvas({ options, onReady }: { options: Options; onReady: () => void })
   };
   return (
     <IconBackgroundContext.Provider value={appearance?.background ?? null}>
-      <div className="clab-viewer-canvas" style={style}>
+      <div ref={canvas} className="clab-viewer-canvas" style={style}>
         <ReactFlow
           nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
           onNodesChange={onNodesChange} onEdgesChange={onEdgesChange}
-          nodesDraggable={false} nodesConnectable={false} edgesReconnectable={false}
+          nodesDraggable={options.nodeDrag} nodesConnectable={false} edgesReconnectable={false}
+          // A node is moved without being selected: the inspector follows clicks only.
+          selectNodesOnDrag={false} onNodeDragStop={snapDroppedNodes}
           deleteKeyCode={null} selectionKeyCode={null} multiSelectionKeyCode={null}
           zoomOnScroll={options.zoomOnScroll} zoomOnPinch={options.zoomOnScroll}
           preventScrolling={options.zoomOnScroll}
@@ -91,6 +102,7 @@ function Canvas({ options, onReady }: { options: Options; onReady: () => void })
           {options.controls && <Controls showInteractive={false} fitViewOptions={{ padding: options.fitPadding, maxZoom: MAX_FIT_ZOOM }} />}
           <ViewportReady options={options} onReady={onReady} />
         </ReactFlow>
+        {options.hoverCards && <Suspense fallback={null}><HoverCard canvasRef={canvas} /></Suspense>}
       </div>
     </IconBackgroundContext.Provider>
   );

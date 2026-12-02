@@ -12,6 +12,19 @@ export interface ViewerOptions {
   /** Highlight a hovered link and both of its nodes, and fade the other links. Off by default. */
   linkHover?: boolean;
   /**
+   * Show a card with the details of the node or link the pointer rests on: kind and image, the
+   * ends of a link and, when the state of the lab is known, its state and management addresses.
+   * Off by default.
+   */
+  hoverCards?: boolean;
+  /**
+   * Let the reader move the devices and networks of the topology. A node that is dropped snaps
+   * to the grid, as it does in the Containerlab apps; texts, shapes and groups stay where they
+   * are. The positions are not saved: drawing the topology again puts the nodes back. Off by
+   * default.
+   */
+  nodeDrag?: boolean;
+  /**
    * How a topology without saved positions is laid out: a quick `force` layout (the default), or
    * the layered `auto` layout of the Containerlab apps, which is loaded only when it is needed.
    * A saved layout stays as it is; nodes it holds no position for are set below it.
@@ -70,8 +83,11 @@ export interface MountViewerOptions {
   yaml: string;
   /** Raw annotations JSON, including saved positions and visual annotations. */
   annotations?: string;
-  /** The state of the deployed lab; leave it out for a lab that is not deployed. */
-  runtime?: ViewerRuntime;
+  /**
+   * The state of the deployed lab, or `null` for a lab that is known not to be deployed: its
+   * nodes then show as not deployed. Leave it out when the state of the lab is not known.
+   */
+  runtime?: ViewerRuntime | null;
   theme?: "light" | "dark";
   borderless?: boolean;
   viewerOptions?: ViewerOptions;
@@ -81,8 +97,11 @@ export interface MountViewerOptions {
 }
 
 export interface ViewerHandle {
-  /** Show a new state of the deployed lab, or none, without mounting the topology again. */
-  setRuntime(runtime?: ViewerRuntime): void;
+  /**
+   * Show a new state of the deployed lab without mounting the topology again: `null` for a lab
+   * that is not deployed, nothing when its state is not known.
+   */
+  setRuntime(runtime?: ViewerRuntime | null): void;
   /** Dispose the viewer before removing its container or mounting another topology. */
   unmount(): void;
 }
