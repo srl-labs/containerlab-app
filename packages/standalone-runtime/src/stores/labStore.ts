@@ -10,6 +10,8 @@ export interface ContainerState {
   labPath: string;
   owner: string;
   nodeName: string;
+  /** The topology node of a sub-container, e.g. a distributed SR-SIM node's CPM or card. */
+  rootNodeName?: string;
   kind: string;
   image: string;
   state: string;
@@ -81,10 +83,22 @@ interface LabRemovalTarget {
   topologyPath?: string;
 }
 
+/** A network namespace holder: its container name and management addresses. */
+interface MgmtHolder {
+  name: string;
+  ipv4Address: string;
+  ipv6Address: string;
+}
+
 interface LabStoreState {
   labs: Map<string, LabState>;
   labsByEndpoint: Map<string, Map<string, LabState>>;
   connectedByEndpoint: Map<string, boolean>;
+  /**
+   * The addresses of the network namespace holders of each endpoint, by lab
+   * and topology node (see {@link holderKey}).
+   */
+  mgmtHoldersByEndpoint: Map<string, Map<string, MgmtHolder>>;
   clear: () => void;
   clearEndpoint: (endpointId: string) => void;
   getAllLabs: () => Map<string, LabState>;
@@ -330,6 +344,150 @@ function interfacesForContainerState(
   return interfaces;
 }
 
+function rootNodeNameOf(attrs: Record<string, EventAttributeValue>): { rootNodeName?: string } {
+  const rootNodeName = getAttrString(attrs, "clab-root-node-name") ?? "";
+  return rootNodeName === "" ? {} : { rootNodeName };
+}
+
+/**
+ * Whether an event is about one of containerlab's internal helper containers,
+ * e.g. the holder of an SR Linux or SR-SIM node's network namespace (since
+ * containerlab 0.83). They are not nodes, so the labs do not list them.
+ */
+function isInternalNodeEvent(event: EventData): boolean {
+  return getAttrString(event.attributes, "clab-internal-node") === "true";
+}
+
+function holderKey(labName: string, nodeName: string): string {
+  return `${labName}/${nodeName}`;
+}
+
+/** The holder of the network namespace of a container's topology node, if any. */
+function holderFor(
+  container: ContainerState,
+  holders: Map<string, MgmtHolder> | undefined
+): MgmtHolder | undefined {
+  return holders?.get(holderKey(container.labName, container.rootNodeName ?? container.nodeName));
+}
+
+/**
+ * A node in the network namespace of a holder has no management address of
+ * its own, so it shows the holder's.
+ */
+function withHolderAddresses(
+  container: ContainerState,
+  holders: Map<string, MgmtHolder> | undefined
+): ContainerState {
+  const holder = holderFor(container, holders);
+  if (!holder || container.ipv4Address !== "N/A" || container.ipv6Address !== "N/A") {
+    return container;
+  }
+  return { ...container, ipv4Address: holder.ipv4Address, ipv6Address: holder.ipv6Address };
+}
+
+/** Whether an event is about a container the endpoint knows as a holder. */
+function isHolderContainerEvent(event: EventData, holders: Map<string, MgmtHolder> | undefined): boolean {
+  if (!holders || holders.size === 0) {
+    return false;
+  }
+  const name =
+    getAttrString(event.attributes, "name", "container-name", "container") ??
+    getEventString(event, "actor_name", "actorName");
+  return [...holders.values()].some((holder) => holder.name === name);
+}
+
+/**
+ * The holder a holder's container event describes, or undefined when the
+ * event changes nothing known about it, e.g. an exec in a running holder.
+ */
+function holderFromEvent(event: EventData, known: MgmtHolder | undefined): MgmtHolder | undefined {
+  const attrs = event.attributes;
+  const ipv4Address = getAttrString(attrs, "ipv4-address", "mgmt_ipv4") ?? "N/A";
+  const ipv6Address = getAttrString(attrs, "ipv6-address", "mgmt_ipv6") ?? "N/A";
+  const state = getAttrString(attrs, "state") ?? fallbackContainerState(event.action);
+  const unaddressed = ipv4Address === "N/A" && ipv6Address === "N/A";
+  if (known && unaddressed && isRunningContainerState(state)) {
+    return undefined;
+  }
+  const name = getAttrString(attrs, "name") ?? getEventString(event, "actor_name", "actorName") ?? "";
+  return { name, ipv4Address, ipv6Address };
+}
+
+/** The labs of an endpoint with the addresses of a holder given to the nodes in its namespace. */
+function withHolderInLabs(
+  endpointLabs: Map<string, LabState>,
+  holders: Map<string, MgmtHolder>,
+  holder: MgmtHolder
+): Map<string, LabState> {
+  let next = endpointLabs;
+  for (const [labKey, lab] of endpointLabs.entries()) {
+    const nodes = [...lab.containers.entries()].filter(
+      ([, container]) => holderFor(container, holders) === holder
+    );
+    if (nodes.length === 0) {
+      continue;
+    }
+    const containers = new Map(lab.containers);
+    for (const [containerKey, container] of nodes) {
+      containers.set(containerKey, {
+        ...container,
+        ipv4Address: holder.ipv4Address,
+        ipv6Address: holder.ipv6Address
+      });
+    }
+    if (next === endpointLabs) {
+      next = new Map(endpointLabs);
+    }
+    next.set(labKey, { ...lab, containers });
+  }
+  return next;
+}
+
+/**
+ * Takes a holder's container event: remembers its addresses and gives them to
+ * the nodes in its namespace. Its interfaces are the node's own, which the
+ * node reports itself.
+ */
+function applyHolderEvent(
+  state: LabStoreState,
+  endpointId: string,
+  event: EventData
+): Partial<LabStoreState> | LabStoreState {
+  const labName = getAttrString(event.attributes, "lab", "containerlab") ?? "";
+  const rootNodeName = getAttrString(event.attributes, "clab-root-node-name") ?? "";
+  if (event.type !== "container" || labName === "" || rootNodeName === "") {
+    return state;
+  }
+
+  const key = holderKey(labName, rootNodeName);
+  const holders = new Map(state.mgmtHoldersByEndpoint.get(endpointId) ?? []);
+  const removed = shouldRemoveContainer(event.action);
+  const holder = removed ? undefined : holderFromEvent(event, holders.get(key));
+  if (holder) {
+    holders.set(key, holder);
+  } else if (removed) {
+    holders.delete(key);
+  } else {
+    return state;
+  }
+  const mgmtHoldersByEndpoint = new Map(state.mgmtHoldersByEndpoint);
+  mgmtHoldersByEndpoint.set(endpointId, holders);
+
+  const endpointLabs = state.labsByEndpoint.get(endpointId);
+  const nextEndpointLabs =
+    endpointLabs && holder ? withHolderInLabs(endpointLabs, holders, holder) : endpointLabs;
+  if (!nextEndpointLabs || nextEndpointLabs === endpointLabs) {
+    return { mgmtHoldersByEndpoint };
+  }
+  const labsByEndpoint = new Map(state.labsByEndpoint);
+  labsByEndpoint.set(endpointId, nextEndpointLabs);
+  return { mgmtHoldersByEndpoint, labsByEndpoint, labs: mergeLabsByEndpoint(labsByEndpoint) };
+}
+
+function shouldRemoveContainer(action: string): boolean {
+  return action === "destroy" || action === "delete" || action === "remove";
+}
+
 function extractContainerState(
   endpointId: string,
   attrs: Record<string, EventAttributeValue>,
@@ -346,6 +504,7 @@ function extractContainerState(
     labPath: getAttrString(attrs, "lab-path", "clab-topo-file") ?? "",
     owner: getAttrString(attrs, "clab-owner", "owner") ?? "",
     nodeName: getAttrString(attrs, "clab-node-name") ?? "",
+    ...rootNodeNameOf(attrs),
     kind: getAttrString(attrs, "clab-node-kind") ?? "",
     image: getAttrString(attrs, "image") ?? "",
     state: getAttrString(attrs, "state") ?? fallbackState,
@@ -674,10 +833,11 @@ function resolveEventLabContext(
 function applyContainerEvent(
   context: EventLabContext,
   endpointId: string,
-  action: string
+  action: string,
+  holders: Map<string, MgmtHolder> | undefined
 ): void {
   const { attrs, containerName, endpointLabs, lab, labKey } = context;
-  if (action === "destroy" || action === "delete" || action === "remove") {
+  if (shouldRemoveContainer(action)) {
     lab.containers.delete(containerName);
     if (lab.containers.size === 0) {
       endpointLabs.delete(labKey);
@@ -689,13 +849,16 @@ function applyContainerEvent(
 
   const incoming = extractContainerState(endpointId, attrs, action);
   const existing = lab.containers.get(containerName);
-  const container: ContainerState = {
-    ...(existing ?? incoming),
-    ...incoming,
-    status: resolveContainerEventStatus(attrs, action, incoming, existing),
-    endpointId,
-    interfaces: interfacesForContainerState(existing, incoming)
-  };
+  const container: ContainerState = withHolderAddresses(
+    {
+      ...(existing ?? incoming),
+      ...incoming,
+      status: resolveContainerEventStatus(attrs, action, incoming, existing),
+      endpointId,
+      interfaces: interfacesForContainerState(existing, incoming)
+    },
+    holders
+  );
   lab.owner = incoming.owner || lab.owner;
   lab.topologyPath = incoming.labPath || lab.topologyPath;
   lab.name = incoming.labName || lab.name;
@@ -706,7 +869,8 @@ function applyContainerEvent(
 function applyInterfaceEvent(
   context: EventLabContext,
   endpointId: string,
-  action: string
+  action: string,
+  holders: Map<string, MgmtHolder> | undefined
 ): void {
   const { attrs, containerName, endpointLabs, lab, labKey } = context;
   const existing = lab.containers.get(containerName);
@@ -721,7 +885,7 @@ function applyInterfaceEvent(
   const placeholder = extractContainerState(endpointId, attrs, action);
   const container: ContainerState = existing
     ? { ...existing, endpointId, interfaces: new Map(existing.interfaces) }
-    : placeholder;
+    : withHolderAddresses(placeholder, holders);
   upsertInterface(container, attrs, action);
   lab.containers.set(containerName, container);
   lab.topologyPath = placeholder.labPath || lab.topologyPath;
@@ -732,14 +896,15 @@ function applyInterfaceEvent(
 function applyLabEventContext(
   context: EventLabContext,
   endpointId: string,
-  event: EventData
+  event: EventData,
+  holders: Map<string, MgmtHolder> | undefined
 ): void {
   if (event.type === "container") {
-    applyContainerEvent(context, endpointId, event.action);
+    applyContainerEvent(context, endpointId, event.action, holders);
     return;
   }
   if (event.type === "interface" || event.type === "interface-stats") {
-    applyInterfaceEvent(context, endpointId, event.action);
+    applyInterfaceEvent(context, endpointId, event.action, holders);
   }
 }
 
@@ -814,6 +979,7 @@ function buildContainerFromSnapshot(
     labPath: container.absLabPath ?? container.labPath ?? existing?.labPath ?? "",
     owner: container.owner ?? existing?.owner ?? "",
     nodeName: container.nodeName ?? existing?.nodeName ?? "",
+    ...(existing?.rootNodeName === undefined ? {} : { rootNodeName: existing.rootNodeName }),
     kind: container.kind ?? existing?.kind ?? "",
     image: container.image ?? existing?.image ?? "",
     state,
@@ -885,6 +1051,7 @@ export const useLabStore = create<LabStoreState>((set, get) => ({
   labs: new Map(),
   labsByEndpoint: new Map(),
   connectedByEndpoint: new Map(),
+  mgmtHoldersByEndpoint: new Map(),
 
   setConnected: (endpointId, connected) =>
     set((state) => {
@@ -894,12 +1061,20 @@ export const useLabStore = create<LabStoreState>((set, get) => ({
     }),
 
   processEvent: (endpointId, event) => {
-    const previousLabsByEndpoint = get().labsByEndpoint;
+    const { labsByEndpoint: previousLabsByEndpoint, mgmtHoldersByEndpoint } = get();
+    if (isInternalNodeEvent(event)) {
+      set((state) => applyHolderEvent(state, endpointId, event));
+      return;
+    }
+    // A holder's interfaces are those of its node, which reports them itself.
+    if (isHolderContainerEvent(event, mgmtHoldersByEndpoint.get(endpointId))) {
+      return;
+    }
     const context = resolveEventLabContext(endpointId, event, previousLabsByEndpoint.get(endpointId));
     if (!context) {
       return;
     }
-    applyLabEventContext(context, endpointId, event);
+    applyLabEventContext(context, endpointId, event, mgmtHoldersByEndpoint.get(endpointId));
 
     set((state) => {
       const labsByEndpoint = new Map(state.labsByEndpoint);
@@ -1034,11 +1209,14 @@ export const useLabStore = create<LabStoreState>((set, get) => ({
     set((state) => {
       const labsByEndpoint = new Map(state.labsByEndpoint);
       const connectedByEndpoint = new Map(state.connectedByEndpoint);
+      const mgmtHoldersByEndpoint = new Map(state.mgmtHoldersByEndpoint);
       labsByEndpoint.delete(endpointId);
       connectedByEndpoint.delete(endpointId);
+      mgmtHoldersByEndpoint.delete(endpointId);
       return {
         labsByEndpoint,
         connectedByEndpoint,
+        mgmtHoldersByEndpoint,
         labs: mergeLabsByEndpoint(labsByEndpoint)
       };
     }),
@@ -1046,7 +1224,8 @@ export const useLabStore = create<LabStoreState>((set, get) => ({
   clear: () => set({
     labs: new Map(),
     labsByEndpoint: new Map(),
-    connectedByEndpoint: new Map()
+    connectedByEndpoint: new Map(),
+    mgmtHoldersByEndpoint: new Map()
   }),
 
   getAllLabs: () => get().labs,
