@@ -312,6 +312,50 @@ test("link labels keep a solid background on a transparent canvas", async ({ pag
   expect(await label.evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
 });
 
+for (const canvas of ["framed", "transparent"]) {
+  test(`link labels and icon frames follow a theme change on a ${canvas} canvas`, async ({ page }) => {
+    const yaml = await readFile("docs/examples/fabric.clab.yml", "utf8");
+    await page.goto("viewer/reference/");
+    await page.evaluate(([source, borderless]) => {
+      const element = document.createElement("clab-topology");
+      for (const [key, value] of Object.entries({ loading: "eager", borderless })) element.setAttribute(key, value);
+      const pre = document.createElement("pre"); pre.textContent = source; element.append(pre);
+      document.querySelector("article")!.prepend(element);
+    }, [yaml, String(canvas === "transparent")]);
+    const component = page.locator("clab-topology").first();
+    await expect(component).toHaveAttribute("data-loaded", "true");
+    const viewer = component.frameLocator("iframe");
+    const label = viewer.locator(".topology-edge-label").first();
+    await expect(label).toBeVisible();
+    // How light the text of a label and the background behind it are, from 0 to 255.
+    const lightness = () => label.evaluate((element) => {
+      const of = (color: string): number => {
+        const [red, green, blue] = color.match(/[\d.]+/g)!.map(Number);
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+      };
+      const style = getComputedStyle(element);
+      return { text: of(style.color), background: of(style.backgroundColor) };
+    });
+    // The frame of an icon is part of an image: how light the ink is that it was drawn with.
+    const frameInk = () => viewer.locator(".topology-node-icon").first().evaluate((icon) => {
+      const image = decodeURIComponent(getComputedStyle(icon).backgroundImage);
+      const [red, green, blue] = /stroke="#([0-9a-f]{6})"/i.exec(image)![1].match(/../g)!.map((part) => parseInt(part, 16));
+      return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    });
+    const dark = await lightness();
+    expect(dark.text - dark.background).toBeGreaterThan(120);
+    expect(await frameInk()).toBeGreaterThan(180);
+    await page.locator('label[title="Switch to light mode"]').click();
+    await expect(viewer.locator("html")).toHaveAttribute("data-clab-theme", "light");
+    await expect.poll(async () => { const light = await lightness(); return light.background - light.text; }).toBeGreaterThan(120);
+    await expect.poll(frameInk).toBeLessThan(60);
+    await page.locator('label[title="Switch to dark mode"]').click();
+    await expect(viewer.locator("html")).toHaveAttribute("data-clab-theme", "dark");
+    await expect.poll(async () => { const again = await lightness(); return again.text - again.background; }).toBeGreaterThan(120);
+    await expect.poll(frameInk).toBeGreaterThan(180);
+  });
+}
+
 test("borderless diagrams show only a transparent canvas in both themes", async ({ page }) => {
   await page.goto("guides/topologies/");
   const component = page.locator("clab-topology[borderless]");

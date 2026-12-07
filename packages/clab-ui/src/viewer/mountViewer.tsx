@@ -19,8 +19,10 @@ export interface MountViewerOptions extends PublicMountViewerOptions {
   viewerOptions?: ViewerOptions;
 }
 
-/** The topology on the canvas, kept to apply a new lab state to it. Direct mounts share stores. */
-let mounted: { yaml: string; annotations?: string; runtime?: string } | null = null;
+type Appearance = ViewerOptions["appearance"];
+
+/** The topology on the canvas, kept to apply a new lab state or new colors to it. Direct mounts share stores. */
+let mounted: { yaml: string; annotations?: string; runtime?: string; setAppearance?: (appearance: Appearance) => void } | null = null;
 
 /**
  * Per-node annotation flags otherwise override React Flow's read-only canvas props. A viewer
@@ -33,6 +35,15 @@ function lockNodes(nodeDrag: boolean): void {
     connectable: false,
     deletable: false
   })));
+}
+
+/**
+ * The colors of the embedding page changed, as they do with its theme. The canvas is drawn with
+ * them again and not only given new CSS variables: the frame of an icon is part of an image, in
+ * an ink chosen for the background it sits on.
+ */
+export function setViewerAppearance(appearance: Appearance): void {
+  mounted?.setAppearance?.(appearance);
 }
 
 /**
@@ -125,7 +136,7 @@ export function viewerNodeStates(): { deployed: boolean; deployment: "deployed" 
 // editor, its host session, schema, commands, panels, or subscriptions.
 export function mountViewer(container: Element, options: MountViewerOptions): Root {
   const { snapshot, description, links } = prepareViewer(options.yaml, options.annotations, options.runtime);
-  const current = {
+  const current: NonNullable<typeof mounted> = {
     yaml: options.yaml,
     annotations: options.annotations,
     runtime: options.runtime === undefined ? undefined : JSON.stringify(options.runtime)
@@ -161,8 +172,11 @@ export function mountViewer(container: Element, options: MountViewerOptions): Ro
     resolved.onNodeSelect?.(node);
     resolved.onLinkSelect?.(edge === null ? null : (links.get(edge) ?? null));
   };
+  let viewerOptions = resolved;
+  let rendered = false;
   const render = (): void => {
-    root.render(<ViewerCanvas options={resolved} onReady={() => options.onReady?.(description)} onSelect={select} />);
+    rendered = true;
+    root.render(<ViewerCanvas options={viewerOptions} onReady={() => options.onReady?.(description)} onSelect={select} />);
   };
   // A viewer that is gone takes no more states. Direct mounts share stores, so the topology is
   // only forgotten when no other viewer took its place.
@@ -172,6 +186,12 @@ export function mountViewer(container: Element, options: MountViewerOptions): Ro
     unmounted = true;
     if (mounted === current) mounted = null;
     unmount();
+  };
+  // Colors the page does not name keep their value. A canvas not painted yet is painted with the new ones.
+  current.setAppearance = appearance => {
+    const named = Object.fromEntries(Object.entries(appearance ?? {}).filter(([, value]) => typeof value === "string" && value !== ""));
+    viewerOptions = { ...viewerOptions, appearance: { ...viewerOptions.appearance, ...named } };
+    if (rendered && !unmounted) render();
   };
   if (!needsLayout || resolved.layout !== "auto") {
     render();

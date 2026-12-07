@@ -7,7 +7,7 @@ import { isViewerOptions, isViewerRuntime, resolveViewerOptions, type ViewerOpti
 import type { ViewerLinkInfo, ViewerRuntime } from "./publicTypes";
 import "./viewer.css";
 
-import { mountViewer, setViewerRuntime, viewerNodeStates } from "./mountViewer";
+import { mountViewer, setViewerAppearance, setViewerRuntime, viewerNodeStates } from "./mountViewer";
 
 // Standalone viewer bootstrap, intended to be served as a static page and embedded in an <iframe>.
 // The host page sends the topology over postMessage; we render it read-only. A handshake is used so
@@ -112,7 +112,6 @@ if (!container) throw new Error("Root element not found");
 let root: Root | null = null;
 let flow: ReactFlowInstance | null = null;
 let fitPadding = 0.25;
-let transparent = false;
 const viewerWindow = window as ViewerWindow;
 const parentOrigin = getConfiguredParentOrigin(viewerWindow);
 const allowedOrigins = getAllowedOrigins(viewerWindow, parentOrigin);
@@ -162,7 +161,6 @@ function render(msg: Omit<RenderMessage, "type">): void {
   try {
     const options = resolveViewerOptions(msg.options, msg.borderless);
     fitPadding = options.fitPadding;
-    transparent = options.transparent;
     document.documentElement.dataset.clabBorderless = String(msg.borderless === true);
     // A topology that cannot be drawn leaves no viewer behind to take the states that follow.
     root?.unmount();
@@ -206,14 +204,8 @@ window.addEventListener("message", (event: MessageEvent<unknown>) => {
   const message = event.data as { type?: string; theme?: string; id?: string; appearance?: ViewerOptions["appearance"]; runtime?: unknown };
   if (message.type === "clab-viewer:theme" && (message.theme === "light" || message.theme === "dark")) {
     setTheme(message.theme);
-    if (message.appearance && isViewerOptions({ appearance: message.appearance })) {
-      const canvas = container.querySelector<HTMLElement>(".clab-viewer-canvas");
-      for (const key of ["background", "foreground", "surface", "border", "accent", "edge", "font"] as const) {
-        if (key === "background" && transparent) continue;
-        const value = message.appearance[key];
-        if (value) canvas?.style.setProperty(`--viewer-${key}`, value);
-      }
-    }
+    // The canvas is drawn with the new colors: link labels and icon frames follow the page too.
+    if (message.appearance && isViewerOptions({ appearance: message.appearance })) setViewerAppearance(message.appearance);
   } else if (message.type === "clab-viewer:runtime") {
     applyRuntime(message.runtime);
   } else if (message.type === "clab-viewer:fit") {
