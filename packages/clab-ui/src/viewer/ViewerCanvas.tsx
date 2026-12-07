@@ -59,7 +59,11 @@ function ViewportReady({ options, onReady }: { options: Options; onReady: () => 
   return null;
 }
 
-function Canvas({ options, onReady }: { options: Options; onReady: () => void }) {
+/** What the reader clicked: a node, a link by the id of its edge, or neither. */
+type OnSelect = (node: string | null, edge: string | null) => void;
+interface CanvasProps { options: Options; onReady: () => void; onSelect: OnSelect }
+
+function Canvas({ options, onReady, onSelect }: CanvasProps) {
   const nodes = useGraphStore(state => state.nodes);
   const edges = useGraphStore(state => state.edges);
   const onNodesChange = useGraphStore(state => state.onNodesChange);
@@ -91,8 +95,9 @@ function Canvas({ options, onReady }: { options: Options; onReady: () => void })
           preventScrolling={options.zoomOnScroll}
           zoomActivationKeyCode={null} panOnDrag={options.panOnDrag}
           minZoom={0.05} maxZoom={4}
-          onNodeClick={(_, node) => options.onNodeSelect?.(node.id)}
-          onPaneClick={() => options.onNodeSelect?.(null)}
+          onNodeClick={(_, node) => onSelect(node.id, null)}
+          onEdgeClick={(_, edge) => onSelect(null, edge.id)}
+          onPaneClick={() => onSelect(null, null)}
           onSelectionChange={({ nodes: selectedNodes, edges: selectedEdges }) => {
             useTopoViewerStore.setState({ selectedNode: selectedNodes[0]?.id ?? null, selectedEdge: selectedEdges[0]?.id ?? null });
           }}
@@ -108,6 +113,6 @@ function Canvas({ options, onReady }: { options: Options; onReady: () => void })
   );
 }
 
-export function ViewerCanvas(props: { options: Options; onReady: () => void }) {
+export function ViewerCanvas(props: CanvasProps) {
   return <Suspense fallback={null}><ReactFlowProvider><Canvas {...props} /></ReactFlowProvider></Suspense>;
 }

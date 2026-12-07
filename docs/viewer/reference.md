@@ -12,7 +12,7 @@ Use a `clab` code fence at the top level of a Markdown page. Option values conta
 | `view` | `topology` | `topology`, `yaml`, or `split` |
 | `borderless` | `false` | Canvas-only preset: removes the frame, surrounding panels, and grid; makes the canvas transparent. Individual options below override the preset. |
 | `heading`, `toolbar`, `footer` | `true`, or `false` when borderless | Show or hide each surrounding panel independently |
-| `inspector` | `false` | Node menu and details below the canvas, with **Show in YAML** |
+| `inspector` | `false` | Node menu and the details of the selected node or link below the canvas, with **Show in YAML** |
 | `controls` | `false` | Floating zoom and fit buttons on the canvas |
 | `grid` | `dots`, or `none` when borderless | `dots`, `lines`, or `none` |
 | `transparent` | Same as `borderless` | Let the page background show through the canvas |
@@ -222,7 +222,7 @@ frame.contentWindow.postMessage({
 | Message | Direction | Purpose |
 | --- | --- | --- |
 | `clab-viewer:loaded` | Viewer → parent | Returns node metadata, YAML line ranges, and link count after the fitted graph is painted |
-| `clab-viewer:select` | Viewer → parent | Selected `id`, or `null` when cleared |
+| `clab-viewer:select` | Viewer → parent | The `id` of the selected node, or `null` with the selected `link`: its two `endpoints` and the `startLine` and `endLine` of its YAML. An `id` of `null` without a `link` says that the selection is cleared |
 | `clab-viewer:error` | Viewer → parent | Parse or initialization error `message` |
 | `clab-viewer:state` | Viewer → parent | After the topology or its state is drawn: `deployed`, `deployment` (`deployed`, `undeployed`, or `unknown` without a state), and for a deployed lab the `nodes` with their `id`, `state`, `status`, `ipv4Address` and `ipv6Address` |
 | `clab-viewer:theme` | Parent → viewer | Update `theme` without remounting |
@@ -230,4 +230,4 @@ frame.contentWindow.postMessage({
 | `clab-viewer:fit` | Parent → viewer | Fit all nodes in the viewport |
 | `clab-viewer:focus` | Parent → viewer | Inspect and focus a node by `id` |
 
-JavaScript consumers can import `mountViewer` from `@containerlab/clab-viewer` and its stylesheet from `@containerlab/clab-viewer/styles.css`. Give the mount container a height. Its `viewerOptions` accepts the options above plus an `onNodeSelect` callback; top-level `onReady` receives the topology description after painting, and `onError` handles rendering errors. `borderless` and `runtime`, the state of the deployed lab or `null` for a lab that is not deployed, are top-level options. The returned handle's `setRuntime()` shows a new state, or none when called without one. Call its `unmount()` during cleanup or before replacing the topology. Since direct mounts share stores, use the HTML component or standalone iframe for multiple independent viewers on one page. The package bundles React and does not require it in the host application.
+JavaScript consumers can import `mountViewer` from `@containerlab/clab-viewer` and its stylesheet from `@containerlab/clab-viewer/styles.css`. Give the mount container a height. Its `viewerOptions` accepts the options above plus the `onNodeSelect` and `onLinkSelect` callbacks: one gets the id of the selected node, the other the selected link with its endpoints and its lines in the YAML, and each gets `null` when the selection moves on; top-level `onReady` receives the topology description after painting, and `onError` handles rendering errors. `borderless` and `runtime`, the state of the deployed lab or `null` for a lab that is not deployed, are top-level options. The returned handle's `setRuntime()` shows a new state, or none when called without one. Call its `unmount()` during cleanup or before replacing the topology. Since direct mounts share stores, use the HTML component or standalone iframe for multiple independent viewers on one page. The package bundles React and does not require it in the host application.

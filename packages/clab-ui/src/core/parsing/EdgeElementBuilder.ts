@@ -694,6 +694,39 @@ function buildEdgeElement(params: {
   };
 }
 
+type EndpointInput = string | { node: string; interface?: string };
+
+/**
+ * The two ends of a link that becomes an edge, or null for a link the graph skips. Edges are
+ * numbered over these links only, in the order of the topology.
+ */
+export function edgeEndsOfLink(
+  linkObj: unknown,
+  ctx: DummyContext,
+  log: ParserLogger = nullLogger
+): { linkObj: Record<string, unknown>; endA: EndpointInput; endB: EndpointInput } | null {
+  if (!isRecord(linkObj)) {
+    log.warn("Link is not an object. Skipping.");
+    return null;
+  }
+  const norm = normalizeLinkToTwoEndpoints(linkObj, ctx);
+  if (!norm) {
+    log.warn("Link does not have both endpoints. Skipping.");
+    return null;
+  }
+  const { endA, endB } = norm;
+  if (!isEndpointInput(endA) || !isEndpointInput(endB)) {
+    log.warn("Link endpoints are not in a recognized format. Skipping.");
+    return null;
+  }
+  return { linkObj, endA, endB };
+}
+
+/** The id of the edge drawn for the n-th link that becomes one, counted from 0. */
+export function edgeIdOfLink(index: number): string {
+  return `Clab-Link${index}`;
+}
+
 /**
  * Adds edge elements to the elements array.
  */
@@ -711,21 +744,10 @@ export function addEdgeElements(
   if (!topology?.links) return;
 
   let linkIndex = 0;
-  for (const linkObj of topology.links) {
-    if (!isRecord(linkObj)) {
-      log.warn("Link is not an object. Skipping.");
-      continue;
-    }
-    const norm = normalizeLinkToTwoEndpoints(linkObj, ctx);
-    if (!norm) {
-      log.warn("Link does not have both endpoints. Skipping.");
-      continue;
-    }
-    const { endA, endB } = norm;
-    if (!isEndpointInput(endA) || !isEndpointInput(endB)) {
-      log.warn("Link endpoints are not in a recognized format. Skipping.");
-      continue;
-    }
+  for (const link of topology.links) {
+    const ends = edgeEndsOfLink(link, ctx, log);
+    if (!ends) continue;
+    const { linkObj, endA, endB } = ends;
     const { node: sourceNode, iface: sourceIface } = splitEndpoint(endA);
     const { node: targetNode, iface: targetIface } = splitEndpoint(endB);
     const actualSourceNode = resolveActualNode(sourceNode, sourceIface);
@@ -754,7 +776,7 @@ export function addEdgeElements(
     });
     const { containerName: sourceContainerName, ifaceData: sourceIfaceData } = sourceInfo;
     const { containerName: targetContainerName, ifaceData: targetIfaceData } = targetInfo;
-    const edgeId = `Clab-Link${linkIndex}`;
+    const edgeId = edgeIdOfLink(linkIndex);
     const edgeClass =
       opts.includeContainerData === true
         ? computeEdgeClass(sourceNode, targetNode, sourceIfaceData, targetIfaceData, topology)

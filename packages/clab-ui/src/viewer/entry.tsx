@@ -4,7 +4,7 @@ import type { ReactFlowInstance } from "@xyflow/react";
 import { MAX_FIT_ZOOM } from "../components/canvas/fitView";
 import { applyThemeVars } from "../theme/devTheme";
 import { isViewerOptions, isViewerRuntime, resolveViewerOptions, type ViewerOptions } from "./options";
-import type { ViewerRuntime } from "./publicTypes";
+import type { ViewerLinkInfo, ViewerRuntime } from "./publicTypes";
 import "./viewer.css";
 
 import { mountViewer, setViewerRuntime, viewerNodeStates } from "./mountViewer";
@@ -16,6 +16,7 @@ import { mountViewer, setViewerRuntime, viewerNodeStates } from "./mountViewer";
 // Message in:  { type: "clab-viewer:render", yaml: string, annotations?: string, theme?: "light"|"dark", borderless?: boolean, runtime?: ViewerRuntime | null }
 // Message in:  { type: "clab-viewer:runtime", runtime?: ViewerRuntime | null } replaces the state of the lab: null for a lab that is not deployed, nothing when it is not known
 // Message out: { type: "clab-viewer:ready" }
+// Message out: { type: "clab-viewer:select", id: string | null, link?: ViewerLinkInfo } the selected node or the selected link; neither when the selection is cleared
 // Message out: { type: "clab-viewer:state", deployed: boolean, deployment: "deployed"|"undeployed"|"unknown", nodes: [...] } after the topology or its state is drawn
 //
 // For direct embedding/tests, set window.__CLAB_VIEWER__ = { yaml, annotations, theme } before load.
@@ -133,6 +134,11 @@ function selectNode(id: string | null): void {
   send({ type: "clab-viewer:select", id });
 }
 
+/** A selected link follows the message that let go of the node; a link let go of needs none. */
+function selectLink(link: ViewerLinkInfo | null): void {
+  if (link) send({ type: "clab-viewer:select", id: null, link });
+}
+
 /** The embedding page shows node states in its own panels; tell it what the canvas shows. */
 function sendState(): void {
   send({ type: "clab-viewer:state", ...viewerNodeStates() });
@@ -171,6 +177,7 @@ function render(msg: Omit<RenderMessage, "type">): void {
       viewerOptions: {
         ...options,
         onNodeSelect: selectNode,
+        onLinkSelect: selectLink,
         onInit: (instance) => {
           flow = instance;
         }

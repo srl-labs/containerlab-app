@@ -22,6 +22,9 @@ const theme = (element) => {
   return scheme ? (scheme === "slate" ? "dark" : "light") : (systemTheme.matches ? "dark" : "light");
 };
 const booleanOption = (element, name, fallback) => element.hasAttribute(name) ? element.getAttribute(name) !== "false" : fallback;
+/** A selected link as the viewer reports it: its two ends and the lines of the YAML that define it. */
+const isLink = (link) => Boolean(link) && Number.isInteger(link.startLine) && Number.isInteger(link.endLine) &&
+  Array.isArray(link.endpoints) && link.endpoints.every((end) => typeof end === "string");
 /** A state source that takes longer than this to answer counts as one that does not answer. */
 const RUNTIME_TIMEOUT = 10000;
 
@@ -317,21 +320,24 @@ export class ClabTopology extends HTMLElement {
       this.renderCounts();
       this.renderDetail();
     } else if (message.type === "clab-viewer:select") {
-      this.inspect(message.id);
+      this.inspect(message.id, message.link);
     } else if (message.type === "clab-viewer:error") {
       clearTimeout(this.loadTimeout);
       this.loading(message.message, true);
     }
   }
 
-  inspect(id) {
+  /** Show the selected node or, when a link is selected instead, that link: its details and its YAML lines. */
+  inspect(id, link) {
     this.selected = this.nodes.find((node) => node.id === id);
+    this.selectedLink = !this.selected && isLink(link) ? link : null;
     this.querySelector("select").value = this.selected?.id ?? "";
     this.renderDetail();
-    this.querySelector('[data-action="source"]').hidden = !this.selected;
+    const source = this.selected ?? this.selectedLink;
+    this.querySelector('[data-action="source"]').hidden = !source;
     for (const line of this.pre.querySelectorAll("[data-line]")) {
       const n = Number(line.dataset.line);
-      line.classList.toggle("clab-line-selected", Boolean(this.selected && n >= this.selected.startLine && n <= this.selected.endLine));
+      line.classList.toggle("clab-line-selected", Boolean(source && n >= source.startLine && n <= source.endLine));
     }
     if (this.dataset.view !== "topology") this.revealSource();
   }
@@ -343,7 +349,7 @@ export class ClabTopology extends HTMLElement {
   renderDetail() {
     const detail = this.querySelector(".clab-node-detail");
     if (!this.selected) {
-      detail.textContent = "Select a node to explore its configuration.";
+      detail.textContent = this.selectedLink ? `Link · ${this.selectedLink.endpoints.join(" ↔ ")}` : "Select a node to explore its configuration.";
       detail.title = detail.textContent;
       return;
     }

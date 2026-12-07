@@ -67,7 +67,7 @@ The title still names the diagram for assistive technology. Bring back individua
 ## What readers can do
 
 - **Topology, YAML, or both.** Keyboard accessible tabs with arrow-key navigation.
-- **Find a node in the YAML.** Click a device to highlight its source lines. Add `inspector="true"` for a node menu with details and **Show in YAML**.
+- **Find a node or a link in the YAML.** Click a device or a link to highlight its source lines. Add `inspector="true"` for a node menu with details and **Show in YAML**.
 - **Take the lab with you.** Copy or download the original YAML, including comments.
 - **Give the diagram room.** Drag to pan, scroll or pinch to zoom, fit the network, or expand the example to full screen. Add `controls="true"` for floating zoom buttons.
 - **Follow the page theme.** Light and dark modes update the mounted graph.

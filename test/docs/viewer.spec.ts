@@ -52,6 +52,60 @@ test("an opted-in inspector and zoom buttons find a selected node in the YAML", 
   expect(errors).toEqual([]);
 });
 
+test("a selected link is found in the YAML until a node or the empty canvas takes the selection", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const yaml = await readFile("docs/examples/fabric.clab.yml", "utf8");
+  const annotations = await readFile("docs/examples/fabric.clab.yml.annotations.json", "utf8");
+  await page.goto("viewer/reference/");
+  await page.evaluate(([source, layout]) => {
+    const element = document.createElement("clab-topology");
+    for (const [key, value] of Object.entries({ view: "split", inspector: "true", loading: "eager", annotations: layout })) element.setAttribute(key, value);
+    const pre = document.createElement("pre"); pre.textContent = source; element.append(pre);
+    document.querySelector("article")!.prepend(element);
+  }, [yaml, annotations]);
+  const component = page.locator("clab-topology").first();
+  await expect(component).toHaveAttribute("data-loaded", "true");
+  const viewer = component.frameLocator("iframe");
+  const selected = component.locator(".clab-line-selected");
+  // A link is hit where it is on top: its interface labels sit on its ends, and other links cross it.
+  const clickLink = async (from: string, to: string): Promise<void> => {
+    const frame = (await component.locator("iframe").boundingBox())!;
+    const spot = await viewer.locator(`.react-flow__edge[aria-label="Edge from ${from} to ${to}"]`).evaluate((edge) => {
+      const path = edge.querySelector("path")!;
+      for (let part = 0.3; part < 0.75; part += 0.05) {
+        const point = path.getPointAtLength(path.getTotalLength() * part).matrixTransform(path.getScreenCTM()!);
+        if (edge.contains(document.elementFromPoint(point.x, point.y))) return { x: point.x, y: point.y };
+      }
+      return null;
+    });
+    expect(spot, `a free spot on the link from ${from} to ${to}`).not.toBeNull();
+    await page.mouse.click(frame.x + spot!.x, frame.y + spot!.y);
+    await expect(selected).toHaveCount(1);
+  };
+  await viewer.locator('.react-flow__node[data-id="leaf2"]').click();
+  await expect(selected.first()).toContainText("leaf2:");
+  // The link takes the selection from the node: its line, its ends, and no node in the menu.
+  await clickLink("spine1", "leaf2");
+  await expect(selected).toHaveText("    - endpoints: [spine1:e1-2, leaf2:e1-49]");
+  await expect(selected).toBeInViewport();
+  await expect(component.locator(".clab-node-detail")).toHaveText("Link · spine1:e1-2 ↔ leaf2:e1-49");
+  await expect(component.getByLabel("Inspect a node")).toHaveValue("");
+  await component.getByRole("tab", { name: "Topology", exact: true }).click();
+  await component.getByRole("button", { name: "Show in YAML" }).click();
+  await expect(component).toHaveAttribute("data-view", "split");
+  await expect(selected).toHaveText("    - endpoints: [spine1:e1-2, leaf2:e1-49]");
+  // A node takes it back, and the empty canvas clears it.
+  await viewer.locator('.react-flow__node[data-id="leaf1"]').click();
+  await expect(selected.first()).toContainText("leaf1:");
+  await clickLink("spine2", "leaf3");
+  await expect(selected).toHaveText("    - endpoints: [spine2:e1-3, leaf3:e1-50]");
+  await viewer.locator(".react-flow__pane").click({ position: { x: 4, y: 4 } });
+  await expect(selected).toHaveCount(0);
+  await expect(component.getByRole("button", { name: "Show in YAML" })).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
 test("the full sidebar keeps categories and the active page together across instant navigation", async ({ page }) => {
   await page.goto("guides/topologies/");
   const sidebar = page.locator(".md-sidebar--primary");

@@ -35,13 +35,24 @@ export interface ViewerOptions {
   fitPadding?: number;
   /** Colors/fonts supplied by the embedding page, also applied inside the iframe. */
   appearance?: Partial<Record<"background" | "foreground" | "surface" | "border" | "accent" | "edge" | "font", string>>;
+  /** The node the reader selected, or `null` when the selection moved to a link or was cleared. */
   onNodeSelect?: (id: string | null) => void;
+  /** The link the reader selected, or `null` when the selection moved to a node or was cleared. */
+  onLinkSelect?: (link: ViewerLinkInfo | null) => void;
 }
 
 export interface ViewerNodeInfo {
   id: string;
   kind: string;
   image: string;
+  startLine: number;
+  endLine: number;
+}
+
+/** A link of the topology and the lines of the YAML that define it. */
+export interface ViewerLinkInfo {
+  /** Both ends as the graph names them, e.g. `leaf1:e1-1`, or `host:eth0` for an end outside the lab. */
+  endpoints: [string, string];
   startLine: number;
   endLine: number;
 }
