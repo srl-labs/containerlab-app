@@ -5,7 +5,7 @@ Publish one GitHub Release for the product you want to ship. The tag selects the
 | Product | Manifest | Prepared version/tag | Result |
 | --- | --- | --- | --- |
 | Shared UI | `packages/clab-ui/package.json` | `clab-ui-v0.5.0` | `@containerlab/clab-ui` on npmjs.org |
-| Standalone viewer | `packages/clab-viewer/package.json` | `clab-viewer-v0.4.0` | `@containerlab/clab-viewer` on npmjs.org |
+| Standalone viewer | `packages/clab-viewer/package.json` | `clab-viewer-v0.5.0` | `@containerlab/clab-viewer` on npmjs.org |
 | VS Code extension | `apps/vscode-containerlab/package.json` | `vscode-v0.28.1` | VSIX, Marketplace, Open VSX |
 | Web app | `apps/web/package.json` | `web-v0.4.1` | `ghcr.io/srl-labs/containerlab-web:0.4.1` |
 | Desktop app | `apps/desktop/package.json` | `desktop-v0.4.1` | Linux, macOS, Windows installers |
@@ -68,7 +68,7 @@ These are independent. UI, viewer, VS Code, and web GitHub Releases should have 
 3. In GitHub, choose **Releases → Draft a new release**, create the product tag at the reviewed commit, and enter product-specific release notes. Alternatively, use `gh release create <tag> --target <commit> --title '<product> <version>' --notes-file <notes.md> --latest=false`.
 4. Publish the release. The matching workflow builds and publishes only that product. Use **Set as the latest release** only for stable desktop releases; other product releases should leave it unchecked. GitHub's Latest designation is shared by the whole repository.
 
-Examples: publishing `clab-ui-v0.5.0` ships only the UI to npm; `clab-viewer-v0.4.0` ships only the viewer; publishing `vscode-v0.28.1` ships only the extension. The former generic `v<version>` application tags are historical and no longer release new builds.
+Examples: publishing `clab-ui-v0.5.0` ships only the UI to npm; `clab-viewer-v0.5.0` ships only the viewer; publishing `vscode-v0.28.1` ships only the extension. The former generic `v<version>` application tags are historical and no longer release new builds.
 
 | Product | Useful checks |
 | --- | --- |

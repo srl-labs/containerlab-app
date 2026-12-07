@@ -124,7 +124,7 @@ export function viewerNodeStates(): { deployed: boolean; deployment: "deployed" 
 // Reuse the editor's parser, saved-layout normalization, and renderers without starting the
 // editor, its host session, schema, commands, panels, or subscriptions.
 export function mountViewer(container: Element, options: MountViewerOptions): Root {
-  const { snapshot, description } = prepareViewer(options.yaml, options.annotations, options.runtime);
+  const { snapshot, description, links } = prepareViewer(options.yaml, options.annotations, options.runtime);
   const current = {
     yaml: options.yaml,
     annotations: options.annotations,
@@ -156,8 +156,13 @@ export function mountViewer(container: Element, options: MountViewerOptions): Ro
   });
   applyThemeVars(options.theme ?? "dark");
   const root = createRoot(container, { onUncaughtError: options.onError });
+  // A selection is one thing: choosing a link lets go of the node, and the other way round.
+  const select = (node: string | null, edge: string | null): void => {
+    resolved.onNodeSelect?.(node);
+    resolved.onLinkSelect?.(edge === null ? null : (links.get(edge) ?? null));
+  };
   const render = (): void => {
-    root.render(<ViewerCanvas options={resolved} onReady={() => options.onReady?.(description)} />);
+    root.render(<ViewerCanvas options={resolved} onReady={() => options.onReady?.(description)} onSelect={select} />);
   };
   // A viewer that is gone takes no more states. Direct mounts share stores, so the topology is
   // only forgotten when no other viewer took its place.

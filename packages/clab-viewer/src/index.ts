@@ -2,7 +2,7 @@ import { mountViewer as mountSharedViewer, setViewerRuntime } from "../../clab-u
 import type { MountViewerOptions, ViewerHandle } from "../../clab-ui/src/viewer/publicTypes";
 
 export type {
-  MountViewerOptions, ViewerHandle, ViewerNodeInfo, ViewerOptions, ViewerRuntime, ViewerRuntimeInterface, ViewerRuntimeNode
+  MountViewerOptions, ViewerHandle, ViewerLinkInfo, ViewerNodeInfo, ViewerOptions, ViewerRuntime, ViewerRuntimeInterface, ViewerRuntimeNode
 } from "../../clab-ui/src/viewer/publicTypes";
 
 /** Mount one read-only canvas. Use the HTML component for multiple isolated diagrams. */

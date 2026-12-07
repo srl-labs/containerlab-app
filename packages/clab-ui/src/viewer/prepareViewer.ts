@@ -80,7 +80,7 @@ export function prepareViewer(yaml: string, annotationsSource?: string, runtime?
   if (runtime !== undefined && runtime !== null && !isViewerRuntime(runtime)) {
     throw new Error("The lab state must be an object with a nodes list, each node with a name and a state");
   }
-  const { topology, description } = parseViewerSource(yaml);
+  const { topology, description, links } = parseViewerSource(yaml);
   const value: unknown = annotationsSource !== undefined && annotationsSource.trim() !== "" ? JSON.parse(annotationsSource) : createNewLabAnnotations();
   if (!isAnnotations(value)) throw new Error("Topology annotations must be a JSON object with annotation arrays");
   migrateGeneratedNetworkNodeAnnotations(value, new Set(Object.keys(topology.topology?.nodes ?? {})));
@@ -126,5 +126,5 @@ export function prepareViewer(yaml: string, annotationsSource?: string, runtime?
     canUndo: false,
     canRedo: false
   };
-  return { snapshot, description };
+  return { snapshot, description, links };
 }
