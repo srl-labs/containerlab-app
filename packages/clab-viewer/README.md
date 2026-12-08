@@ -40,6 +40,25 @@ To show a deployed lab, point `runtime-src` at a URL that returns its state as J
 
 Add `node-drag` to let the reader move the nodes around. A node that is dropped snaps to the grid; the positions are not saved, so loading the page again puts the nodes back.
 
+### Beside the text
+
+Wrap a diagram and the text about it in `<clab-pinned>` to keep the diagram beside the text while the reader scrolls:
+
+```html
+<clab-pinned side="right">
+  <clab-topology title="My lab"><pre>…</pre></clab-topology>
+
+  <h2>The client</h2>
+  <p><code>client</code> sends its requests to <code>server</code>.</p>
+</clab-pinned>
+```
+
+The diagram takes the free margin of the page first and only then room from the text. It highlights the nodes the text at the reader's eye level names: an inline `<code>` that is a node name, a code block title, or any element with `data-clab-node="leaf1 spine1"`. Clicking a name, or a node, keeps that node highlighted. The reader can resize the diagram, drag it by its bar to float anywhere over the page, enlarge it over the whole page, hide it behind a handle at the edge of the window, and turn the highlighting off; on a narrow page the diagram sits in the text and comes back as a drawer from the bottom of the window.
+
+`side` is `right` or `left`. `placement="inside"` keeps the diagram within the width of the text, `placement="outside"` shows it only where the margin has room for it, and `placement="float"` keeps it over the page in the bottom corner, or the top one with `anchor="top"`. A sidebar of the page that the diagram covers goes on below it: `sidebar` takes its CSS selector, and defaults to the sidebars of Zensical and Material for MkDocs. `width` sets its starting width in pixels, `follow="false"` starts without the highlighting, `collapsed` starts hidden, and `label` names the handle. Set `--clab-pin-top` where the automatic distance to a sticky header does not fit.
+
+On its own, the element's `highlight(["leaf1", "spine1"])` puts the spotlight on nodes by name and `highlight()` ends it; the element fires `clab:select` with `detail.node` and `detail.link` when the reader selects one.
+
 Static files are also addressable through `@containerlab/clab-viewer/static/*`, for example `require.resolve("@containerlab/clab-viewer/static/viewer.html")` in a build script. Copy the full directory rather than bundling `component.mjs` on its own.
 
 ## JavaScript API
@@ -70,7 +89,7 @@ const viewer = mountViewer(container, {
 viewer.unmount();
 ```
 
-The API mounts a read-only canvas without the HTML component's surrounding toolbar or source pane. `annotations` accepts raw annotations JSON. `runtime` takes the state of the deployed lab, or `null` for a lab that is not deployed, and `viewer.setRuntime()` replaces it later or clears it. `borderless` enables a transparent canvas preset. `viewerOptions` controls labels, grid, zoom, pan, fit padding, and appearance. All public TypeScript types ship with the package.
+The API mounts a read-only canvas without the HTML component's surrounding toolbar or source pane. `annotations` accepts raw annotations JSON. `runtime` takes the state of the deployed lab, or `null` for a lab that is not deployed, and `viewer.setRuntime()` replaces it later or clears it. `viewer.highlight(["leaf1", "spine1"])` makes nodes stand out by name while the rest fades, and `viewer.highlight()` ends that. `borderless` enables a transparent canvas preset. `viewerOptions` controls labels, grid, zoom, pan, fit padding, and appearance. All public TypeScript types ship with the package.
 
 Call `mountViewer` in the browser after the container exists, such as in a React effect, and call `unmount` during cleanup. Direct mounts share stores within one module instance, so use one direct mount at a time or the HTML component for multiple diagrams. To replace a directly mounted topology, unmount it before mounting the next one.
 

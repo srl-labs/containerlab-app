@@ -14,7 +14,8 @@ import {
   useLinkCreationContext,
   useNodeRenderConfig,
   useNodeBoxAppearance,
-  useIsHoveredLinkEnd
+  useIsHoveredLinkEnd,
+  useIsOutsideSpotlight
 } from "../../../stores/canvasStore";
 import {
   useCustomIcons,
@@ -33,7 +34,8 @@ import {
   getNodeBootingAnimationDelay,
   getNodeDirectionRotation,
   getNodeRuntimeIconOpacity,
-  getNodeRuntimeBadgeState
+  getNodeRuntimeBadgeState,
+  spotlightFadeStyle
 } from "./nodeStyles";
 import { NodeBox, useNodeBoxLabel } from "./NodeBox";
 import { NodeCpuBadge } from "./NodeCpuBadge";
@@ -109,6 +111,7 @@ const TopologyNodeComponent: React.FC<NodeProps> = ({ id, data, selected }) => {
   const deploymentState = useDeploymentState();
   const isBoxed = useNodeStyle() === "boxed";
   const isLinkEnd = useIsHoveredLinkEnd(id);
+  const isFaded = useIsOutsideSpotlight(id);
   const iconSize = useTopoViewerStore((state) =>
     clampTelemetryNodeSizePx(state.telemetryNodeSizePx)
   );
@@ -190,10 +193,11 @@ const TopologyNodeComponent: React.FC<NodeProps> = ({ id, data, selected }) => {
   const containerStyle = useMemo(
     (): React.CSSProperties => ({
       ...(isLinkTarget ? CONTAINER_STYLE_LINK_TARGET : CONTAINER_STYLE_BASE),
+      ...spotlightFadeStyle(isFaded),
       width: iconSize,
       height: iconSize
     }),
-    [isLinkTarget, iconSize]
+    [isLinkTarget, isFaded, iconSize]
   );
 
   // Build class names for CSS-based hover effects and the booting pulse

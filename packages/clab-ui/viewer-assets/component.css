@@ -109,3 +109,149 @@ clab-topology[data-borderless="true"][data-error] .clab-code { border: 0; }
   clab-topology .clab-panels { display: block; height: auto !important; }
   clab-topology pre.clab-source { height: auto; overflow: visible; }
 }
+
+/* A section that keeps its diagram beside the text: <clab-pinned>. Until the component is loaded,
+ * and without JavaScript, the diagram is an ordinary one at the start of the section. */
+@property --clab-pin-gap { syntax: "<length>"; inherits: true; initial-value: 32px; }
+clab-pinned { display: block; position: relative; }
+/* Tells the component how much of the window a page leaves to what is fixed to it. */
+.clab-pin-probe { position: fixed; inset: 0; visibility: hidden; pointer-events: none; }
+/* On a page wide enough to have the diagram beside the text, the diagram takes no room in the text
+   before the script has placed it, so the text does not jump when it moves to the side. This holds
+   for the built diagram too: a page measured between building and placing it would count the text
+   as having moved twice. A script that never arrives gives the room back, and without scripting
+   the YAML stays in the text. */
+@media (scripting: enabled) and (min-width: 46rem) {
+  clab-pinned:not([data-layout], [placement="outside"]) > clab-topology { display: block; overflow: hidden; animation: clab-pin-await 4s step-end; }
+  clab-pinned:not([data-layout], [placement="outside"]) > .clab-pin-rail { display: none; }
+}
+@keyframes clab-pin-await { from { max-height: 0; margin-block: 0; border-block-width: 0; visibility: hidden; } }
+.clab-pin-rail { color: var(--clab-text); font: 400 13px/1.4 var(--clab-font, system-ui, sans-serif); text-align: left; }
+.clab-pin-rail *, .clab-pin-rail *::before, .clab-pin-rail *::after { box-sizing: border-box; }
+.clab-pin-rail [hidden] { display: none !important; }
+.clab-pin-rail button { margin: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.clab-pin-rail button:focus-visible { outline: 2px solid var(--clab-accent); outline-offset: -2px; }
+.clab-pin-rail > .clab-pin-stack svg, .clab-pin-fab svg { width: 16px; height: 16px; flex-shrink: 0; }
+.clab-pin-panel { display: flex; flex-direction: column; flex: 1; min-width: 0; overflow: hidden; border: 1px solid var(--clab-border); border-radius: var(--clab-radius, 12px); background: var(--clab-surface); box-shadow: var(--clab-shadow, 0 12px 40px #00000014); color-scheme: dark; }
+.clab-pin-rail[data-theme="light"] .clab-pin-panel { color-scheme: light; }
+.clab-pin-panel > clab-topology { margin: 0; border: 0; border-radius: 0; box-shadow: none; }
+.clab-pin-bar { display: flex; align-items: center; gap: 2px; min-height: 40px; padding: 5px 6px 5px 12px; border-bottom: 1px solid var(--clab-border); background: var(--clab-raised); }
+.clab-pin-status { display: flex; align-items: center; flex: 1; gap: 8px; min-width: 0; font-size: 12.5px; font-weight: 550; }
+.clab-pin-names { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.clab-pin-dot { display: none; flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--clab-accent); }
+.clab-pin-status:not([data-state="idle"]) .clab-pin-dot { display: block; }
+.clab-pin-status[data-state="picked"] { color: var(--clab-accent); }
+.clab-pin-button { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; gap: 6px; min-width: 28px; height: 28px; padding: 0 6px !important; border-radius: 6px; color: var(--clab-muted) !important; font-size: 12px !important; white-space: nowrap; }
+.clab-pin-button:hover { background: color-mix(in srgb, var(--clab-muted) 14%, transparent) !important; color: var(--clab-text) !important; }
+.clab-pin-button[aria-pressed="true"] { background: color-mix(in srgb, var(--clab-accent) 12%, transparent) !important; color: var(--clab-accent) !important; }
+.clab-pin-bar [data-pin="close"], clab-pinned:not([data-refs]) .clab-pin-follow { display: none; }
+.clab-pin-handle, .clab-pin-resize { display: none; }
+/* In the middle of the bottom edge: the corners of a page often have buttons of their own. */
+.clab-pin-fab { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); left: 50%; z-index: var(--clab-pin-z, 30); transform: translateX(-50%); display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px 0 12px !important; border: 1px solid var(--clab-border) !important; border-radius: 999px; background: var(--clab-raised) !important; color: var(--clab-text) !important; font-size: 13px !important; font-weight: 550 !important; box-shadow: 0 8px 28px #00000038; }
+.clab-pin-fab svg { color: var(--clab-accent); }
+/* Wide pages: the diagram stays in view beside the text. It takes the margin of the page first; the text gives the rest. */
+clab-pinned[data-layout="side"][data-side="right"] { padding-right: var(--clab-pin-borrow, 0px); }
+clab-pinned[data-layout="side"][data-side="left"] { padding-left: var(--clab-pin-borrow, 0px); }
+clab-pinned[data-layout="side"] > .clab-pin-rail { position: absolute; top: 0; bottom: 0; z-index: 1; width: var(--clab-pin-width); pointer-events: none; }
+clab-pinned[data-layout="side"][data-side="right"] > .clab-pin-rail { left: calc(100% - var(--clab-pin-borrow, 0px) + var(--clab-pin-gap)); }
+clab-pinned[data-layout="side"][data-side="left"] > .clab-pin-rail { right: calc(100% - var(--clab-pin-borrow, 0px) + var(--clab-pin-gap)); }
+clab-pinned[data-layout="side"] .clab-pin-stack { position: sticky; top: var(--clab-pin-top, var(--clab-pin-y, 16px)); display: flex; align-items: center; }
+clab-pinned[data-layout="side"][data-side="left"] .clab-pin-stack { flex-direction: row-reverse; }
+clab-pinned[data-layout="side"] .clab-pin-stack > * { pointer-events: auto; }
+/* About as tall as it is wide, and never taller than the window leaves below a header. */
+clab-pinned[data-layout="side"] .clab-pin-panel > clab-topology { --clab-height: max(240px, min(26rem, calc(var(--clab-pin-width, 420px) * .85), calc(100vh - var(--clab-pin-top, var(--clab-pin-y, 16px)) - 5.5rem))); }
+clab-pinned:is([data-layout="side"], [data-layout="float"]) .clab-pin-handle { position: relative; z-index: 1; display: flex; flex: none; flex-direction: column; align-items: center; gap: 8px; width: 26px; padding: 12px 0 !important; border: 1px solid var(--clab-border) !important; background: var(--clab-raised) !important; color: var(--clab-muted) !important; font-size: 11.5px !important; letter-spacing: .02em; }
+clab-pinned:is([data-layout="side"], [data-layout="float"]) .clab-pin-handle:hover { background: color-mix(in srgb, var(--clab-accent) 10%, var(--clab-raised)) !important; color: var(--clab-text) !important; }
+clab-pinned[data-side="right"] .clab-pin-handle { margin-right: -1px; border-right: 0 !important; border-radius: 8px 0 0 8px; }
+clab-pinned[data-side="left"] .clab-pin-handle { margin-left: -1px; border-left: 0 !important; border-radius: 0 8px 8px 0; }
+.clab-pin-handle span { writing-mode: vertical-rl; }
+/* The arrow points where the diagram goes: to the edge of the page, or back beside the text. */
+clab-pinned[data-side="left"]:not([data-collapsed]) .clab-pin-handle svg, clab-pinned[data-side="right"][data-collapsed] .clab-pin-handle svg { transform: rotate(180deg); }
+clab-pinned:is([data-layout="side"], [data-layout="float"]):not([data-collapsed]) .clab-pin-resize { position: absolute; top: 0; bottom: 0; z-index: 2; display: block; width: 9px; cursor: col-resize; touch-action: none; }
+clab-pinned[data-side="right"] .clab-pin-resize { left: 24px; }
+clab-pinned[data-side="left"] .clab-pin-resize { right: 24px; }
+.clab-pin-resize::before { content: ""; position: absolute; top: 12px; bottom: 12px; left: 0; width: 2px; border-radius: 1px; transition: background-color .15s; }
+clab-pinned[data-side="left"] .clab-pin-resize::before { right: 0; left: auto; }
+.clab-pin-resize:hover::before, .clab-pin-resize:focus-visible::before, clab-pinned[data-resizing] .clab-pin-resize::before { background: var(--clab-accent); }
+.clab-pin-resize:focus-visible { outline: none; }
+clab-pinned:is([data-resizing], [data-moving]) { user-select: none; }
+clab-pinned:is([data-resizing], [data-moving]) iframe { pointer-events: none; }
+/* The bar is the grip of the panel: dragged, the diagram floats where it is dropped. */
+clab-pinned:is([data-layout="side"], [data-layout="float"]) .clab-pin-bar { cursor: grab; touch-action: none; user-select: none; }
+clab-pinned[data-moving] .clab-pin-bar { cursor: grabbing; }
+/* Floating: over the page, in a corner of the window or where the reader dropped it. It takes no room from the text. */
+clab-pinned[data-layout="float"] .clab-pin-stack { position: fixed; z-index: var(--clab-pin-z, 30); display: flex; align-items: center; width: var(--clab-pin-width); transition: opacity .16s, visibility .16s; }
+clab-pinned[data-layout="float"][data-side="right"] .clab-pin-stack { right: var(--clab-pin-float-x, 16px); }
+clab-pinned[data-layout="float"][data-side="left"] .clab-pin-stack { left: var(--clab-pin-float-x, 16px); flex-direction: row-reverse; }
+clab-pinned[data-layout="float"][data-anchor="bottom"] .clab-pin-stack { bottom: var(--clab-pin-inset, 16px); }
+clab-pinned[data-layout="float"][data-anchor="top"] .clab-pin-stack { top: var(--clab-pin-top, var(--clab-pin-y, 16px)); }
+clab-pinned[data-layout="float"][data-anchor="free"] .clab-pin-stack { top: var(--clab-pin-float-y, 16px); }
+clab-pinned[data-layout="float"]:not([data-inview]) .clab-pin-stack { opacity: 0; visibility: hidden; }
+clab-pinned[data-layout="float"] .clab-pin-panel { box-shadow: 0 16px 48px #00000047, 0 2px 8px #0000002e; }
+clab-pinned[data-layout="float"] .clab-pin-panel > clab-topology { --clab-height: max(200px, min(22rem, calc(var(--clab-pin-width, 420px) * .72), 56vh)); }
+/* A hidden diagram leaves its handle at the edge of the page for as long as its section is on screen. */
+clab-pinned:is([data-layout="side"], [data-layout="float"])[data-collapsed] .clab-pin-panel { display: none; }
+clab-pinned:is([data-layout="side"], [data-layout="float"])[data-collapsed] .clab-pin-handle { position: fixed; top: 50%; z-index: var(--clab-pin-z, 30); margin: 0; transform: translateY(-50%); box-shadow: 0 6px 24px #0000002e; }
+clab-pinned[data-side="right"][data-collapsed] .clab-pin-handle { right: 0; }
+clab-pinned[data-side="left"][data-collapsed] .clab-pin-handle { left: 0; }
+clab-pinned:is([data-layout="side"], [data-layout="float"])[data-collapsed]:not([data-inview]) .clab-pin-handle { display: none; }
+/* Narrow pages: the diagram sits in the text, and comes up from the bottom when the reader asks for it further down. */
+clab-pinned[data-layout="inline"] > .clab-pin-rail { margin: 1.8rem 0; }
+clab-pinned[data-layout="inline"] .clab-pin-panel > clab-topology { --clab-height: min(26rem, 60vh); }
+clab-pinned[data-drawer="open"] .clab-pin-stack { position: fixed; right: 0; bottom: 0; left: 0; z-index: var(--clab-pin-z, 30); animation: clab-pin-rise .26s cubic-bezier(.2, .7, .2, 1); }
+clab-pinned[data-drawer="open"] .clab-pin-panel { padding-bottom: env(safe-area-inset-bottom, 0px); border-width: 1px 0 0; border-radius: 16px 16px 0 0; box-shadow: 0 -8px 30px #00000040; }
+clab-pinned[data-drawer="open"] .clab-pin-panel > clab-topology { --clab-height: min(22rem, 44vh); }
+clab-pinned[data-drawer="open"] .clab-pin-bar [data-pin="close"] { display: inline-flex; }
+@keyframes clab-pin-rise { from { transform: translateY(100%); } }
+/* The large view: the diagram over the page, for a closer look, from wherever it was. */
+.clab-pin-backdrop { position: fixed; inset: 0; z-index: calc(var(--clab-pin-z, 30) + 1); background: #06090ecc; pointer-events: auto; }
+/* Beside the text the rail is a layer of its own, below a header of the page: the large view lies over that too. */
+clab-pinned[data-expanded] > .clab-pin-rail { z-index: calc(var(--clab-pin-z, 30) + 1); }
+clab-pinned[data-expanded][data-layout][data-side] .clab-pin-stack { position: fixed; inset: 4vh 4vw; z-index: calc(var(--clab-pin-z, 30) + 2); display: flex; align-items: stretch; width: auto; opacity: 1; visibility: visible; animation: none; }
+clab-pinned[data-expanded][data-layout] .clab-pin-panel { display: flex; padding-bottom: 0; border-width: 1px; border-radius: var(--clab-radius, 12px); box-shadow: 0 24px 80px #00000066; }
+clab-pinned[data-expanded][data-layout] .clab-pin-panel > clab-topology { --clab-height: calc(92vh - 42px); }
+/* A narrow page keeps its diagrams short; the large view is as tall as the window lets it be. */
+clab-pinned[data-expanded][data-layout] .clab-panels { height: var(--clab-height); }
+clab-pinned[data-expanded][data-layout] :is(.clab-pin-handle, .clab-pin-resize) { display: none; }
+clab-pinned[data-expanded][data-layout] .clab-pin-bar { cursor: default; }
+clab-pinned[data-expanded][data-layout] .clab-pin-bar [data-pin="close"] { display: none; }
+@media (max-width: 46rem) {
+  clab-pinned[data-expanded][data-layout][data-side] .clab-pin-stack { inset: 0; }
+  clab-pinned[data-expanded][data-layout] .clab-pin-panel { border-width: 0; border-radius: 0; }
+  clab-pinned[data-expanded][data-layout] .clab-pin-panel > clab-topology { --clab-height: calc(100vh - 40px); }
+}
+/* A node name in the text is a button that picks the node in the diagram. */
+clab-pinned .clab-node-ref { cursor: pointer; text-decoration-line: underline; text-decoration-style: dotted; text-decoration-color: var(--clab-pin-accent, currentColor); text-decoration-thickness: 2px; text-underline-offset: 3px; transition: background-color .15s; }
+clab-pinned .clab-node-ref:hover { text-decoration-style: solid; }
+clab-pinned .clab-node-ref:focus-visible { outline: 2px solid var(--clab-pin-accent, currentColor); outline-offset: 2px; }
+clab-pinned .clab-node-ref[aria-pressed="true"] { background-color: color-mix(in srgb, var(--clab-pin-accent, currentColor) 24%, transparent); text-decoration-style: solid; }
+/* A sidebar of the page that a pinned diagram covers gets out of its way for as long as the diagram is
+ * there. It goes on below the diagram, or ends above it; where neither leaves it room, it hides. */
+[data-clab-sidebar] { transition: opacity .18s, visibility .18s; }
+[data-clab-sidebar="hidden"] { opacity: 0; visibility: hidden; }
+[data-clab-sidebar="below"] { transform: translateY(var(--clab-sidebar-shift, 0px)); }
+[data-clab-sidebar]:not([data-clab-sidebar="hidden"], .md-sidebar) { max-height: var(--clab-sidebar-room); overflow-y: auto; }
+/* Zensical and Material for MkDocs scroll a sidebar in a wrapper that has a height of its own. */
+[data-clab-sidebar]:not([data-clab-sidebar="hidden"]) > .md-sidebar__scrollwrap { max-height: calc(var(--clab-sidebar-room) - 1.2rem); }
+/* What ends above the diagram fades out, so it reads as going on and not as cut off. */
+[data-clab-sidebar="above"] > .md-sidebar__scrollwrap, [data-clab-sidebar="above"]:not(.md-sidebar) { mask-image: linear-gradient(to bottom, #000 calc(100% - 2rem), transparent); }
+@supports (height: 100dvh) {
+  clab-pinned[data-layout="side"] .clab-pin-panel > clab-topology { --clab-height: max(240px, min(26rem, calc(var(--clab-pin-width, 420px) * .85), calc(100dvh - var(--clab-pin-top, var(--clab-pin-y, 16px)) - 5.5rem))); }
+  clab-pinned[data-layout="inline"] .clab-pin-panel > clab-topology { --clab-height: min(26rem, 60dvh); }
+  clab-pinned[data-drawer="open"] .clab-pin-panel > clab-topology { --clab-height: min(22rem, 44dvh); }
+  clab-pinned[data-layout="float"] .clab-pin-panel > clab-topology { --clab-height: max(200px, min(22rem, calc(var(--clab-pin-width, 420px) * .72), 56dvh)); }
+  clab-pinned[data-expanded][data-layout] .clab-pin-panel > clab-topology { --clab-height: calc(92dvh - 42px); }
+  @media (max-width: 46rem) { clab-pinned[data-expanded][data-layout] .clab-pin-panel > clab-topology { --clab-height: calc(100dvh - 40px); } }
+}
+@media (prefers-reduced-motion: reduce) {
+  clab-pinned[data-drawer="open"] .clab-pin-stack { animation: none; }
+  clab-pinned .clab-node-ref, .clab-pin-resize::before, [data-clab-sidebar], clab-pinned[data-layout="float"] .clab-pin-stack { transition: none; }
+}
+@media print {
+  clab-pinned { padding: 0 !important; }
+  clab-pinned > .clab-pin-rail { position: static !important; width: auto !important; margin: 1.8rem 0; }
+  .clab-pin-stack { position: static !important; display: block !important; }
+  .clab-pin-panel { display: block !important; border: 0; box-shadow: none; }
+  .clab-pin-handle, .clab-pin-resize, .clab-pin-bar, .clab-pin-fab, .clab-pin-backdrop { display: none !important; }
+  [data-clab-sidebar] { transform: none !important; }
+}

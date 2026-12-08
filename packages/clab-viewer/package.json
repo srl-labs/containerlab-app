@@ -1,6 +1,6 @@
 {
   "name": "@containerlab/clab-viewer",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "private": false,
   "description": "Standalone interactive containerlab topology viewer for any website.",
   "license": "MIT",

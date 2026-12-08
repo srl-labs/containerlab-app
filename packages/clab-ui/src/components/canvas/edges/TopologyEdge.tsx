@@ -1369,7 +1369,7 @@ function toElbowStroke(stroke: StrokeStyle, background: string): StrokeStyle {
 
 /** Hover a link to light it up together with the two nodes it joins. */
 function useLinkHover(id: string, source: string, target: string) {
-  const hoverState = useLinkHoverState(id);
+  const hoverState = useLinkHoverState(id, source, target);
   const setHoveredLink = useCanvasStore((state) => state.setHoveredLink);
   const onMouseEnter = useCallback(() => {
     if (useCanvasStore.getState().linkHoverHighlight) setHoveredLink({ id, source, target });

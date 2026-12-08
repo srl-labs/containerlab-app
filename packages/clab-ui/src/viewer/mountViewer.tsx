@@ -48,6 +48,22 @@ export function setViewerAppearance(appearance: Appearance): void {
 }
 
 /**
+ * Puts the spotlight on nodes of the mounted topology, by their names: they stand out and the
+ * rest fades. A text beside the topology points at the nodes it is about this way. Nodes that
+ * are linked to each other, as those along a path, show the links between them; nodes that are
+ * not, as a single one, show all of their links. Names the topology does not have are left out;
+ * no names, or none it has, end the spotlight.
+ */
+export function setViewerHighlight(nodes?: readonly string[] | null): void {
+  if (mounted === null) return;
+  const graph = useGraphStore.getState();
+  const known = new Set(graph.nodes.map(node => node.id));
+  const spotlight = new Set((nodes ?? []).filter(id => known.has(id)));
+  const between = graph.edges.some(edge => edge.source !== edge.target && spotlight.has(edge.source) && spotlight.has(edge.target));
+  useCanvasStore.setState({ spotlight: spotlight.size > 0 ? { nodes: spotlight, between } : null });
+}
+
+/**
  * Node states only show for a lab whose state is known, deployed or not; a lab nobody tells
  * the state of keeps its documentation look.
  */
@@ -158,6 +174,7 @@ export function mountViewer(container: Element, options: MountViewerOptions): Ro
     linkSourceNode: null,
     annotationHandlers: null,
     hoveredLink: null,
+    spotlight: null,
     linkHoverHighlight: resolved.linkHover,
     nodeRenderConfig: { suppressLabels: !resolved.nodeLabels, suppressRuntimeBadges: options.runtime === undefined },
     edgeRenderConfig: {

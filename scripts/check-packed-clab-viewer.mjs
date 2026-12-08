@@ -89,6 +89,8 @@ try {
     const runtime: ViewerRuntime = ${JSON.stringify(runtime)};
     document.getElementById("live")!.onclick = () => viewer.setRuntime(runtime);
     document.getElementById("static")!.onclick = () => viewer.setRuntime();
+    document.getElementById("spotlight")!.onclick = () => viewer.highlight(["client", "nobody"]);
+    document.getElementById("everything")!.onclick = () => viewer.highlight();
     document.getElementById("undeployed")!.onclick = () => viewer.setRuntime(null);
     document.getElementById("refuse")!.onclick = () => {
       let refused = 0;
@@ -125,7 +127,7 @@ try {
   fs.cpSync(staticRoot, path.join(publicRoot, "nested/viewer"), { recursive: true });
   fs.writeFileSync(path.join(publicRoot, "index.html"), `<!doctype html><html><head>
     <link rel="stylesheet" href="/app/consumer.css"><style>#viewer { height: 500px; }</style>
-    </head><body><button id="dispose">Dispose</button><button id="remount">Remount</button><button id="live">Live</button><button id="refuse">Refuse</button><button id="static">Static</button><button id="undeployed">Undeployed</button><button id="auto">Auto</button><button id="annotations">Annotations</button><div id="viewer"></div>
+    </head><body><button id="dispose">Dispose</button><button id="remount">Remount</button><button id="live">Live</button><button id="refuse">Refuse</button><button id="static">Static</button><button id="undeployed">Undeployed</button><button id="auto">Auto</button><button id="annotations">Annotations</button><button id="spotlight">Spotlight</button><button id="everything">Everything</button><div id="viewer"></div>
     <script type="module" src="/app/consumer.js"></script></body></html>`);
   fs.writeFileSync(path.join(publicRoot, "nested/index.html"), `<!doctype html><html><head>
     <link rel="stylesheet" href="./viewer/component.css"><script type="module" src="./viewer/component.mjs"></script>
@@ -142,6 +144,17 @@ try {
     <div style="height: 6000px"></div>
     <clab-topology id="lazy" title="Out of view" runtime-src="./lazy.json" runtime-interval="1"><pre>${yaml}</pre></clab-topology>
     </body></html>`);
+  fs.writeFileSync(path.join(publicRoot, "nested/pinned.html"), `<!doctype html><html><head>
+    <link rel="stylesheet" href="./viewer/component.css"><script type="module" src="./viewer/component.mjs"></script>
+    <style>body { margin: 0; } main { max-width: 640px; margin: 0 auto; padding: 0 24px; } p { margin: 0 0 60vh; }</style>
+    </head><body><main><h1>Pinned</h1>
+    <clab-pinned id="pinned">
+    <clab-topology title="Pinned lab" loading="eager"><pre>${yaml}</pre></clab-topology>
+    <p>Text about no node.</p>
+    <p>The <code>client</code> asks.</p>
+    <p>The <code>server</code> answers, and <code>nobody</code> else.</p>
+    </clab-pinned>
+    <p>After.</p></main></body></html>`);
   fs.writeFileSync(path.join(publicRoot, "nested/runtime.json"), JSON.stringify(runtime));
   fs.writeFileSync(path.join(publicRoot, "nested/bridged.json"), JSON.stringify(bridgedRuntime));
   // A source says that its lab is not deployed with null.
@@ -187,6 +200,13 @@ try {
   await expect(page.locator("#viewer")).toBeEmpty();
   await page.getByRole("button", { name: "Remount", exact: true }).click();
   await expect(page.locator(".react-flow__node-topology-node")).toHaveCount(2);
+
+  // The page puts the spotlight on nodes by name: the others fade until it ends. A name the lab does not have is left out.
+  await page.getByRole("button", { name: "Spotlight", exact: true }).click();
+  await expect(page.locator('.react-flow__node[data-id="server"] .topology-node')).toHaveCSS("opacity", "0.3");
+  await expect(page.locator('.react-flow__node[data-id="client"] .topology-node')).toHaveCSS("opacity", "1");
+  await page.getByRole("button", { name: "Everything", exact: true }).click();
+  await expect(page.locator('.react-flow__node[data-id="server"] .topology-node')).toHaveCSS("opacity", "1");
 
   // Node states come and go on the mounted topology.
   await page.getByRole("button", { name: "Live", exact: true }).click();
@@ -358,8 +378,32 @@ try {
   assert.equal(ignoredStates.length, 1, "a state that cannot be used is named once in the console");
   await page.evaluate(() => document.getElementById("first").remove());
   await expect(page.frameLocator("#second iframe").locator(".react-flow__node-topology-node")).toHaveCount(2);
+
+  // A pinned diagram stays beside its text, and finds the node names of its lab there by itself.
+  await page.goto(`${url}/nested/pinned.html`);
+  const pinned = page.locator("#pinned");
+  const fadedServer = page.frameLocator("#pinned iframe").locator('.react-flow__node[data-id="server"] .topology-node');
+  await expect(pinned.locator("clab-topology")).toHaveAttribute("data-loaded", "true");
+  await expect(pinned).toHaveAttribute("data-layout", "side");
+  await expect(pinned.locator(".clab-node-ref")).toHaveText(["client", "server"]);
+  await expect(pinned.locator(".clab-pin-names")).toHaveText("Pinned lab");
+  const column = await pinned.locator("p").first().boundingBox();
+  assert.ok((await pinned.locator(".clab-pin-panel").boundingBox()).x >= column.x + column.width, "a pinned diagram stands beside its text");
+  await pinned.getByRole("button", { name: "client", exact: true }).click();
+  await expect(pinned.locator(".clab-pin-names")).toHaveText("client");
+  await expect(fadedServer).toHaveCSS("opacity", "0.3");
+  // A node selected in the diagram is the one the text shows as picked.
+  await page.frameLocator("#pinned iframe").locator('.react-flow__node[data-id="server"]').click();
+  await expect(pinned.locator(".clab-pin-names")).toHaveText("server");
+  await expect(pinned.locator('.clab-node-ref[aria-pressed="true"]')).toHaveText(["server"]);
+  await expect(fadedServer).toHaveCSS("opacity", "1");
+  // The diagram follows the text once nothing is picked, and stays on screen while the page scrolls.
+  await pinned.getByRole("button", { name: "Clear the selection" }).click();
+  await pinned.getByText("The client asks.").evaluate(element => window.scrollTo({ top: element.getBoundingClientRect().top + window.scrollY - window.innerHeight * 0.3, behavior: "instant" }));
+  await expect(pinned.locator(".clab-pin-names")).toHaveText("client");
+  await expect(pinned.locator(".clab-pin-panel")).toBeInViewport({ ratio: 1 });
   assert.deepEqual(failures, []);
-  console.log("Packed clab-viewer: dependency-free npm install, portable types, bundled API, lifecycle, layouts, lab state, and isolated HTML embeds passed.");
+  console.log("Packed clab-viewer: dependency-free npm install, portable types, bundled API, lifecycle, layouts, lab state, isolated HTML embeds, and pinned diagrams passed.");
 } finally {
   await browser?.close();
   // Requests the hanging source never answered are still open.

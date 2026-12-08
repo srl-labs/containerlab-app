@@ -47,12 +47,17 @@ To build from this repository, run `pnpm viewer`; the output lands in `packages/
 
 Without annotations, the viewer lays out the topology on its own. Set `layout="auto"` to get the layered layout of the apps instead of the quick default. To keep a layout you arranged in the app, ship the `.clab.yml.annotations.json` file next to the YAML. The YAML stays the source for rendering, copying, and downloading.
 
+## Beside the text
+
+A walkthrough can keep its diagram in view. A [pinned diagram](pinned.md) stays beside the text while the reader scrolls and highlights the nodes each paragraph is about.
+
 ## A running lab
 
 The viewer needs no deployed lab, but it can show one. Point `runtime-src` at the state of the lab, or push it with `setRuntime`, and stopped nodes and links that are down stand out; a lab that is not deployed shows so on every node. See [live state](reference.md#live-state).
 
 <div class="next" markdown>
 [:lucide-arrow-right: Use it in Zensical](index.md)
+[:lucide-arrow-right: Pin a diagram beside the text](pinned.md)
 [:lucide-arrow-right: Style it in the studio](customize.md)
 [:lucide-arrow-right: Component reference](reference.md)
 </div>

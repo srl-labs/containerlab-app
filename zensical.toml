@@ -56,6 +56,7 @@ nav = [
   { "Embed the viewer" = [
     { "Overview" = "viewer/standalone.md" },
     { "In Zensical" = "viewer/index.md" },
+    { "Pinned diagrams" = "viewer/pinned.md" },
     { "Customization studio" = "viewer/customize.md" },
     { "Component reference" = "viewer/reference.md" },
   ] },

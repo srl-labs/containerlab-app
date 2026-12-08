@@ -113,6 +113,13 @@ export interface ViewerHandle {
    * that is not deployed, nothing when its state is not known.
    */
   setRuntime(runtime?: ViewerRuntime | null): void;
+  /**
+   * Put the spotlight on nodes, by their names: they stand out and the rest of the topology
+   * fades. A page uses it to show which nodes its text is about. Nodes linked to each other, as
+   * those along a path, show the links between them; other nodes show all of their links. Call
+   * it without names to end the spotlight.
+   */
+  highlight(nodes?: readonly string[] | null): void;
   /** Dispose the viewer before removing its container or mounting another topology. */
   unmount(): void;
 }
