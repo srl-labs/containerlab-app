@@ -50,3 +50,34 @@ test(`cold documentation viewer is painted in under one second (${cpuSlowdown}x 
   console.log(`Cold viewer, 10 Mbps / 40 ms latency / ${cpuSlowdown}x CPU:`, measurements.map(({ viewerMs, pageMs }) => ({ viewerMs, pageMs })));
 });
 }
+
+test("a cached diagram with notes, groups and shapes is painted in under 350 ms", async ({ browser }, testInfo) => {
+  // Annotations are fetched before the canvas is drawn. A canvas that suspends on them is held
+  // back by React for 300 ms after its fallback, however fast they arrive. With every file
+  // cached that wait is most of what is left: it takes such a viewer well over 400 ms.
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  try {
+    const page = await context.newPage();
+    await page.addInitScript(() => {
+      document.addEventListener("clab:loaded", event => {
+        document.documentElement.dataset.viewerDuration = String((event as CustomEvent<{ duration: number }>).detail.duration);
+      }, { once: true });
+    });
+    const durations = [];
+    // The first visit fills the cache and is not measured.
+    for (let visit = 0; visit < 4; visit++) {
+      await page.goto(`${String(testInfo.project.use.baseURL)}guides/shared-labs/`);
+      await expect(page.locator("clab-topology").first()).toHaveAttribute("data-loaded", "true");
+      const frame = page.frames().find(frame => frame.url().includes("viewer.html"))!;
+      await expect(frame.locator(".react-flow__node-free-text-node").first()).toBeVisible();
+      await expect(frame.locator(".react-flow__node-group-node").first()).toBeVisible();
+      const duration = await page.evaluate(() => Number(document.documentElement.dataset.viewerDuration));
+      if (visit > 0) durations.push(duration);
+    }
+    await testInfo.attach("cached-annotated-viewer-timings", { body: JSON.stringify(durations), contentType: "application/json" });
+    console.log("Cached viewer with annotations:", durations.map(Math.round));
+    for (const duration of durations) expect(duration).toBeLessThan(350);
+  } finally {
+    await context.close();
+  }
+});

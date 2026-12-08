@@ -1,6 +1,7 @@
 import "../types/assets";
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
+import type { NodeTypes } from "@xyflow/react";
 
 import { applySnapshotToStores } from "../services/topologyHostSync";
 import { useTopoViewerStore } from "../stores/topoViewerStore";
@@ -11,7 +12,7 @@ import { getRecordUnknown } from "../core/utilities/typeHelpers";
 
 import type { MountViewerOptions as PublicMountViewerOptions, ViewerRuntime } from "./publicTypes";
 import { prepareViewer } from "./prepareViewer";
-import { ViewerCanvas } from "./ViewerCanvas";
+import { ViewerCanvas, viewerNodeTypes } from "./ViewerCanvas";
 import { resolveViewerOptions, type ViewerOptions } from "./options";
 import "./viewer.css";
 
@@ -173,10 +174,11 @@ export function mountViewer(container: Element, options: MountViewerOptions): Ro
     resolved.onLinkSelect?.(edge === null ? null : (links.get(edge) ?? null));
   };
   let viewerOptions = resolved;
-  let rendered = false;
+  // What the canvas is drawn with, known once it may be drawn.
+  let nodeTypes: NodeTypes | null = null;
   const render = (): void => {
-    rendered = true;
-    root.render(<ViewerCanvas options={viewerOptions} onReady={() => options.onReady?.(description)} onSelect={select} />);
+    if (nodeTypes === null) return;
+    root.render(<ViewerCanvas options={viewerOptions} nodeTypes={nodeTypes} onReady={() => options.onReady?.(description)} onSelect={select} />);
   };
   // A viewer that is gone takes no more states. Direct mounts share stores, so the topology is
   // only forgotten when no other viewer took its place.
@@ -191,19 +193,28 @@ export function mountViewer(container: Element, options: MountViewerOptions): Ro
   current.setAppearance = appearance => {
     const named = Object.fromEntries(Object.entries(appearance ?? {}).filter(([, value]) => typeof value === "string" && value !== ""));
     viewerOptions = { ...viewerOptions, appearance: { ...viewerOptions.appearance, ...named } };
-    if (rendered && !unmounted) render();
+    if (!unmounted) render();
   };
-  if (!needsLayout || resolved.layout !== "auto") {
+  // Annotations become nodes when the snapshot is applied: ask the canvas, not the snapshot.
+  const pending = viewerNodeTypes(useGraphStore.getState().nodes.map(node => node.type));
+  const autoLayout = needsLayout && resolved.layout === "auto";
+  if (!(pending instanceof Promise) && !autoLayout) {
+    nodeTypes = pending;
     render();
     return root;
   }
-  // The canvas is painted once, on the layout it keeps. A viewer unmounted or replaced while
-  // the layout loads must not be drawn into, nor move the nodes of the topology that follows.
+  // The canvas is painted once, with every kind of node it has and on the layout it keeps. A
+  // viewer unmounted or replaced while they load must not be drawn into, nor move the nodes of
+  // the topology that follows.
   const isCurrent = (): boolean => !unmounted && mounted === current;
-  void applyAutoLayout(isCurrent).then(() => {
+  void Promise.all([pending, autoLayout ? applyAutoLayout(isCurrent) : undefined]).then(([loaded]) => {
     if (!isCurrent()) return;
-    lockNodes(resolved.nodeDrag);
+    if (autoLayout) lockNodes(resolved.nodeDrag);
+    nodeTypes = loaded;
     render();
+  }, (error: unknown) => {
+    // Only the annotations can fail here: the auto layout falls back to the layout it replaces.
+    if (isCurrent()) options.onError?.(error);
   });
   return root;
 }
