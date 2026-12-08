@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useEffect, useRef } from "react";
 import {
   Background, BackgroundVariant, Controls, ReactFlow, ReactFlowProvider,
-  useNodesInitialized, useReactFlow, type Node
+  useNodesInitialized, useReactFlow, type Node, type NodeTypes
 } from "@xyflow/react";
 
 import { TopologyNode } from "../components/canvas/nodes/TopologyNode";
@@ -15,16 +15,27 @@ import { snapToGrid } from "../utils/grid";
 import type { resolveViewerOptions } from "./options";
 
 const edgeTypes = { "topology-edge": TopologyEdge };
-// Most documentation only needs devices and links. Load richer annotations when present.
-const nodeTypes = {
-  "topology-node": TopologyNode,
-  "network-node": NetworkNode,
-  "group-node": lazy(() => import("../components/canvas/nodes/GroupNode").then(m => ({ default: m.GroupNode }))),
-  "free-shape-node": lazy(() => import("../components/canvas/nodes/FreeShapeNode").then(m => ({ default: m.FreeShapeNode }))),
-  "free-text-node": lazy(() => import("../components/canvas/nodes/FreeTextNode").then(m => ({ default: m.FreeTextNode }))),
-  "traffic-rate-node": lazy(() => import("../components/canvas/nodes/TrafficRateNode").then(m => ({ default: m.TrafficRateNode }))),
-  "script-button-node": lazy(() => import("../components/canvas/nodes/ScriptButtonNode").then(m => ({ default: m.ScriptButtonNode })))
+const deviceNodeTypes: NodeTypes = { "topology-node": TopologyNode, "network-node": NetworkNode };
+// Most documentation only needs devices and links. Richer annotations are fetched when a topology has them.
+const annotationNodeTypes: Record<string, () => Promise<NodeTypes[string]>> = {
+  "group-node": () => import("../components/canvas/nodes/GroupNode").then(m => m.GroupNode),
+  "free-shape-node": () => import("../components/canvas/nodes/FreeShapeNode").then(m => m.FreeShapeNode),
+  "free-text-node": () => import("../components/canvas/nodes/FreeTextNode").then(m => m.FreeTextNode),
+  "traffic-rate-node": () => import("../components/canvas/nodes/TrafficRateNode").then(m => m.TrafficRateNode),
+  "script-button-node": () => import("../components/canvas/nodes/ScriptButtonNode").then(m => m.ScriptButtonNode)
 };
+
+/**
+ * The node types a topology is drawn with, as a promise when it has annotations to fetch first.
+ * A canvas that suspends on them instead stays empty for as long as React holds back content that
+ * follows a fallback, and only starts to fetch them once it has been rendered.
+ */
+export function viewerNodeTypes(used: Iterable<string | undefined>): NodeTypes | Promise<NodeTypes> {
+  const annotations = [...new Set(used)].filter((type): type is string => type !== undefined && type in annotationNodeTypes);
+  if (annotations.length === 0) return deviceNodeTypes;
+  return Promise.all(annotations.map(async type => [type, await annotationNodeTypes[type]()] as const))
+    .then(loaded => ({ ...deviceNodeTypes, ...Object.fromEntries(loaded) }));
+}
 // The card is fetched when a viewer asks for it, like the richer annotations.
 const HoverCard = lazy(() => import("./ViewerHoverCard"));
 type Options = ReturnType<typeof resolveViewerOptions>;
@@ -61,9 +72,9 @@ function ViewportReady({ options, onReady }: { options: Options; onReady: () => 
 
 /** What the reader clicked: a node, a link by the id of its edge, or neither. */
 type OnSelect = (node: string | null, edge: string | null) => void;
-interface CanvasProps { options: Options; onReady: () => void; onSelect: OnSelect }
+interface CanvasProps { options: Options; nodeTypes: NodeTypes; onReady: () => void; onSelect: OnSelect }
 
-function Canvas({ options, onReady, onSelect }: CanvasProps) {
+function Canvas({ options, nodeTypes, onReady, onSelect }: CanvasProps) {
   const nodes = useGraphStore(state => state.nodes);
   const edges = useGraphStore(state => state.edges);
   const onNodesChange = useGraphStore(state => state.onNodesChange);
@@ -114,5 +125,5 @@ function Canvas({ options, onReady, onSelect }: CanvasProps) {
 }
 
 export function ViewerCanvas(props: CanvasProps) {
-  return <Suspense fallback={null}><ReactFlowProvider><Canvas {...props} /></ReactFlowProvider></Suspense>;
+  return <ReactFlowProvider><Canvas {...props} /></ReactFlowProvider>;
 }
