@@ -179,3 +179,8 @@ export function getNodeRuntimeBadgeState(
   }
   return "stopped";
 }
+
+/** A node outside the spotlight fades behind the nodes a page points at. */
+export function spotlightFadeStyle(faded: boolean): React.CSSProperties {
+  return { opacity: faded ? 0.3 : undefined, transition: "opacity 160ms ease-in-out" };
+}

@@ -30,6 +30,7 @@ Use a `clab` code fence at the top level of a Markdown page. Option values conta
 | `loading` | `lazy` | Start near the viewport; use `eager` for the main diagram at the top of a page |
 | `height` | `460` | Panel height in pixels, from 240 to 1000 |
 | `filename` | File basename or `topology.clab.yml` | Name used when downloading |
+| `pin` and its `pin-…` options | Not pinned | Keep the diagram beside the text that follows the fence; see [pinned diagrams](pinned.md#where-the-diagram-goes) |
 
 A file reference and inline YAML cannot be combined. Missing files, malformed YAML, unknown options, and invalid annotations fail the docs build instead of silently leaving a broken example.
 
@@ -87,6 +88,52 @@ topology:
 Serve these files over HTTP(S). Set `theme="light"` or `theme="dark"` on an individual component, or let it follow the system preference. Zensical's `data-md-color-scheme` also works automatically. The optional `viewer-src` attribute can point to another hosted `viewer.html`. The component validates the frame's origin and source before handling messages; the frame receives the allowed parent origin in its URL.
 
 Attributes are read when the element is first connected. To change the topology, replace the element with a new one. Removing a component tears down its iframe, event handlers, and observers. Zensical instant navigation therefore requires no manual initialization hook.
+
+## Pinned sections
+
+`<clab-pinned>` keeps the first `<clab-topology>` inside it beside the rest of its content, and highlights the nodes that content names. The [pinned diagrams](pinned.md) page shows it at work. In Markdown, the `pin` option of a fence writes the element for you.
+
+| Attribute | Default | Purpose |
+| --- | --- | --- |
+| `side` | `right` | `right` or `left`: the side of the text the diagram stays on |
+| `placement` | `auto` | `auto` takes the free margin of the page first and room from the text for the rest. `inside` takes room from the text only, `outside` uses the margin only. `float` keeps the diagram over the page in a corner of the window |
+| `anchor` | `bottom` | With `placement="float"`: the `top` or the `bottom` corner on the side of `side` |
+| `sidebar` | `.md-sidebar--secondary` on the right, `.md-sidebar--primary` on the left | CSS selector of the sidebar of the page on the side of the diagram, which makes room for it. `none` leaves the sidebars alone |
+| `width` | Fitted to the page | Width of the panel in pixels. The reader can change it |
+| `follow` | `true` | `false` starts with **Follow text** off |
+| `collapsed` | `false` | Start with the diagram hidden behind its handle |
+| `auto-refs` | `true` | `false` only takes `data-clab-node` as a reference to a node, not inline code or the titles of code blocks |
+| `nodes` | From the viewer | Node names, separated by spaces. With them, the names in the text are marked before the viewer has loaded. The Markdown fence sets it |
+| `label` | `Topology` | Text on the handle and on the button of narrow pages |
+
+Attributes are read when the element connects. A diagram inside `<clab-pinned>` hides its heading, toolbar, and footer unless its own attributes turn them on, and fits its height to the window unless it has a `height`.
+
+The panel takes the colors of its diagram. These properties place it:
+
+| Property | Default | Controls |
+| --- | --- | --- |
+| `--clab-pin-top` | Below a header that stays on screen, otherwise 16 px | Distance from the top of the window to the pinned panel |
+| `--clab-pin-gap` | `32px` | Space between the text and the panel |
+| `--clab-pin-inset` | `16px` | Distance of a floating diagram from the bottom of the window |
+| `--clab-pin-z` | `30` | Stacking order of a floating diagram, the drawer, its button, and the handle of a hidden diagram. The large view lies just above it |
+
+While a pinned diagram reaches into the margin of the page, the document element carries `data-clab-pinned="right"`, `"left"`, or both. Use it to move whatever else lives in that margin out of the way:
+
+```css
+:root[data-clab-pinned~="right"] .my-sidebar { visibility: hidden; }
+```
+
+A sidebar that the diagram covers needs no rule of yours. The sidebar that `sidebar` names goes on below the diagram or ends above it, where it has the room, and hides where it does not. It carries `data-clab-sidebar="below"`, `"above"`, or `"hidden"` for as long, with the distance it moved in `--clab-sidebar-shift` and the height left to it in `--clab-sidebar-room`. The defaults are the outline and the navigation of Zensical and Material for MkDocs.
+
+The reader moves the diagram by its bar: dropped, it floats over the page until the reader puts it back. The last button of the bar shows it over the whole page.
+
+To build a walkthrough of your own, call `highlight()` on a `<clab-topology>` with the names of the nodes that should stand out, and without names to end it. The element sends a bubbling `clab:select` event when the reader selects a node, a link, or the empty canvas; its `detail` has the `node` name or `null`, and the `link`.
+
+```js
+const topology = document.querySelector("clab-topology");
+topology.highlight(["client1", "leaf1", "spine1"]);
+topology.addEventListener("clab:select", ({ detail }) => console.log(detail.node));
+```
 
 ## Colors and dimensions
 
@@ -227,7 +274,8 @@ frame.contentWindow.postMessage({
 | `clab-viewer:state` | Viewer → parent | After the topology or its state is drawn: `deployed`, `deployment` (`deployed`, `undeployed`, or `unknown` without a state), and for a deployed lab the `nodes` with their `id`, `state`, `status`, `ipv4Address` and `ipv6Address` |
 | `clab-viewer:theme` | Parent → viewer | Update `theme` without remounting |
 | `clab-viewer:runtime` | Parent → viewer | Replace the state of the lab with `runtime` without remounting: `null` for a lab that is not deployed, no `runtime` to clear it |
+| `clab-viewer:highlight` | Parent → viewer | Make the `nodes`, an array of names, stand out and fade the rest. Nodes linked to each other show the links between them, other nodes all of their links. No `nodes` end it |
 | `clab-viewer:fit` | Parent → viewer | Fit all nodes in the viewport |
 | `clab-viewer:focus` | Parent → viewer | Inspect and focus a node by `id` |
 
-JavaScript consumers can import `mountViewer` from `@containerlab/clab-viewer` and its stylesheet from `@containerlab/clab-viewer/styles.css`. Give the mount container a height. Its `viewerOptions` accepts the options above plus the `onNodeSelect` and `onLinkSelect` callbacks: one gets the id of the selected node, the other the selected link with its endpoints and its lines in the YAML, and each gets `null` when the selection moves on; top-level `onReady` receives the topology description after painting, and `onError` handles rendering errors. `borderless` and `runtime`, the state of the deployed lab or `null` for a lab that is not deployed, are top-level options. The returned handle's `setRuntime()` shows a new state, or none when called without one. Call its `unmount()` during cleanup or before replacing the topology. Since direct mounts share stores, use the HTML component or standalone iframe for multiple independent viewers on one page. The package bundles React and does not require it in the host application.
+JavaScript consumers can import `mountViewer` from `@containerlab/clab-viewer` and its stylesheet from `@containerlab/clab-viewer/styles.css`. Give the mount container a height. Its `viewerOptions` accepts the options above plus the `onNodeSelect` and `onLinkSelect` callbacks: one gets the id of the selected node, the other the selected link with its endpoints and its lines in the YAML, and each gets `null` when the selection moves on; top-level `onReady` receives the topology description after painting, and `onError` handles rendering errors. `borderless` and `runtime`, the state of the deployed lab or `null` for a lab that is not deployed, are top-level options. The returned handle's `setRuntime()` shows a new state, or none when called without one, and its `highlight()` makes the nodes it is given stand out, as the message above does. Call its `unmount()` during cleanup or before replacing the topology. Since direct mounts share stores, use the HTML component or standalone iframe for multiple independent viewers on one page. The package bundles React and does not require it in the host application.

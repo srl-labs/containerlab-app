@@ -10,7 +10,8 @@ import { useCanvasIconInk } from "../../../icons/iconInk";
 import {
   useLinkCreationContext,
   useNodeRenderConfig,
-  useIsHoveredLinkEnd
+  useIsHoveredLinkEnd,
+  useIsOutsideSpotlight
 } from "../../../stores/canvasStore";
 import {
   useNodeBoxSpacing,
@@ -19,7 +20,12 @@ import {
 } from "../../../stores/topoViewerStore";
 import { clampTelemetryNodeSizePx } from "../../../utils/telemetryInterfaceLabels";
 
-import { buildNodeLabelStyle, HIDDEN_HANDLE_STYLE, getNodeDirectionRotation } from "./nodeStyles";
+import {
+  buildNodeLabelStyle,
+  HIDDEN_HANDLE_STYLE,
+  getNodeDirectionRotation,
+  spotlightFadeStyle
+} from "./nodeStyles";
 import { getNetworkNodeTypeColor, toNetworkNodeData } from "./networkNodeShared";
 import { NodeBox, useNodeBoxLabel } from "./NodeBox";
 
@@ -41,6 +47,7 @@ const NetworkNodeComponent: React.FC<NodeProps> = ({ id, data, selected }) => {
   const isBoxed = useNodeStyle() === "boxed";
   const iconInk = useCanvasIconInk(useTopoViewerStore((state) => state.gridBgColor));
   const isLinkEnd = useIsHoveredLinkEnd(id);
+  const isFaded = useIsOutsideSpotlight(id);
   const iconSize = useTopoViewerStore((state) =>
     clampTelemetryNodeSizePx(state.telemetryNodeSizePx)
   );
@@ -77,7 +84,8 @@ const NetworkNodeComponent: React.FC<NodeProps> = ({ id, data, selected }) => {
     width: iconSize,
     height: iconSize,
     overflow: "visible",
-    cursor: isLinkTarget ? "crosshair" : undefined
+    cursor: isLinkTarget ? "crosshair" : undefined,
+    ...spotlightFadeStyle(isFaded)
   };
 
   // Determine outline based on state - use outline to avoid layout shift

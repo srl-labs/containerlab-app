@@ -7,7 +7,7 @@ import { isViewerOptions, isViewerRuntime, resolveViewerOptions, type ViewerOpti
 import type { ViewerLinkInfo, ViewerRuntime } from "./publicTypes";
 import "./viewer.css";
 
-import { mountViewer, setViewerAppearance, setViewerRuntime, viewerNodeStates } from "./mountViewer";
+import { mountViewer, setViewerAppearance, setViewerHighlight, setViewerRuntime, viewerNodeStates } from "./mountViewer";
 
 // Standalone viewer bootstrap, intended to be served as a static page and embedded in an <iframe>.
 // The host page sends the topology over postMessage; we render it read-only. A handshake is used so
@@ -15,6 +15,7 @@ import { mountViewer, setViewerAppearance, setViewerRuntime, viewerNodeStates } 
 //
 // Message in:  { type: "clab-viewer:render", yaml: string, annotations?: string, theme?: "light"|"dark", borderless?: boolean, runtime?: ViewerRuntime | null }
 // Message in:  { type: "clab-viewer:runtime", runtime?: ViewerRuntime | null } replaces the state of the lab: null for a lab that is not deployed, nothing when it is not known
+// Message in:  { type: "clab-viewer:highlight", nodes?: string[] } puts the spotlight on these nodes and the links between them, or all links of nodes not linked to each other, and fades the rest; no nodes end it
 // Message out: { type: "clab-viewer:ready" }
 // Message out: { type: "clab-viewer:select", id: string | null, link?: ViewerLinkInfo } the selected node or the selected link; neither when the selection is cleared
 // Message out: { type: "clab-viewer:state", deployed: boolean, deployment: "deployed"|"undeployed"|"unknown", nodes: [...] } after the topology or its state is drawn
@@ -201,13 +202,16 @@ window.addEventListener("message", (event: MessageEvent<unknown>) => {
     return;
   }
   if (typeof event.data !== "object" || event.data === null) return;
-  const message = event.data as { type?: string; theme?: string; id?: string; appearance?: ViewerOptions["appearance"]; runtime?: unknown };
+  const message = event.data as { type?: string; theme?: string; id?: string; appearance?: ViewerOptions["appearance"]; runtime?: unknown; nodes?: unknown };
   if (message.type === "clab-viewer:theme" && (message.theme === "light" || message.theme === "dark")) {
     setTheme(message.theme);
     // The canvas is drawn with the new colors: link labels and icon frames follow the page too.
     if (message.appearance && isViewerOptions({ appearance: message.appearance })) setViewerAppearance(message.appearance);
   } else if (message.type === "clab-viewer:runtime") {
     applyRuntime(message.runtime);
+  } else if (message.type === "clab-viewer:highlight") {
+    // Names are matched against the topology: anything that is not one of its nodes is left out.
+    setViewerHighlight(Array.isArray(message.nodes) ? message.nodes.filter((id): id is string => typeof id === "string") : null);
   } else if (message.type === "clab-viewer:fit") {
     void flow?.fitView({ padding: fitPadding, maxZoom: MAX_FIT_ZOOM, duration: 0 });
   } else if (message.type === "clab-viewer:focus" && typeof message.id === "string") {

@@ -53,6 +53,61 @@ class TopologyTests(unittest.TestCase):
         html = self.render('```clab layout="auto"\n' + SOURCE + '```')
         self.assertIn('layout="auto"', html)
 
+    def test_pinned_fence_wraps_the_text_up_to_its_end_mark(self):
+        html = self.render('Before.\n\n```clab pin="right"\n' + SOURCE + '```\n\n## About `client`\n\nInside.\n\n<!-- /clab -->\n\nAfter.')
+        self.assertIn('<clab-pinned side="right" nodes="client"><clab-topology ', html)
+        self.assertNotIn('clab-example', html)
+        # A pinned diagram fits its height to the window unless the page asks for one.
+        self.assertNotIn('height=', html)
+        section = html[html.index('<clab-pinned'):html.index('</clab-pinned>')]
+        self.assertIn('<h2>About <code>client</code></h2>', section)
+        self.assertIn('<p>Inside.</p>', section)
+        self.assertNotIn('Before.', section)
+        self.assertNotIn('After.', section)
+        # Neither tag of the section is wrapped in a paragraph.
+        self.assertNotIn('<p><clab-pinned', html)
+        self.assertNotIn('</clab-pinned></p>', html)
+        self.assertNotIn('/clab --', html)
+
+    def test_pinned_section_ends_with_the_page_or_the_next_pinned_fence(self):
+        pinned = '```clab pin="left" pin-placement="inside" pin-width="480" pin-follow="false" pin-label="Lab & map" height="300"\n' + SOURCE + '```'
+        html = self.render(pinned + '\n\nFirst.\n\n' + pinned + '\n\nSecond.')
+        self.assertEqual(html.count('<clab-pinned side="left" nodes="client" placement="inside" width="480" label="Lab &amp; map" follow="false">'), 2)
+        self.assertEqual(html.count('</clab-pinned>'), 2)
+        self.assertIn('height="300"', html)
+        self.assertNotIn('pin-', html)
+        first, second = html.split('</clab-pinned>')[:2]
+        self.assertIn('First.', first)
+        self.assertNotIn('Second.', first)
+        self.assertTrue(second.rstrip().endswith('<p>Second.</p>'))
+        # The tag that closes the page's last section is a block of its own as well.
+        self.assertTrue(html.rstrip().endswith('<p>Second.</p>\n</clab-pinned>'))
+
+    def test_pinned_fence_floats_and_names_its_sidebar(self):
+        html = self.render('```clab pin="left" pin-placement="float" pin-anchor="top" pin-auto-refs="false" pin-sidebar=".my > .outline"\n' + SOURCE + '```')
+        self.assertIn('<clab-pinned side="left" nodes="client" placement="float" anchor="top" auto-refs="false" sidebar=".my &gt; .outline">', html)
+        self.assertNotIn('pin-', html)
+
+    def test_bad_pinning_fails_the_build(self):
+        for content in [
+            '```clab pin="top"\n' + SOURCE + '```',
+            '```clab pin-width="400"\n' + SOURCE + '```',
+            '```clab pin="right" pin-width="100"\n' + SOURCE + '```',
+            '```clab pin="right" pin-placement="below"\n' + SOURCE + '```',
+            '```clab pin="right" pin-follow="sometimes"\n' + SOURCE + '```',
+            '```clab pin="right" pin-anchor="top"\n' + SOURCE + '```',
+            '```clab pin="right" pin-placement="float" pin-anchor="middle"\n' + SOURCE + '```',
+            '```clab pin="right" pin-auto-refs="never"\n' + SOURCE + '```',
+            '```clab\n' + SOURCE + '```\n\n<!-- /clab -->',
+        ]:
+            with self.subTest(content=content), self.assertRaises(ValueError):
+                self.render(content)
+
+    def test_documented_end_marks_are_not_executed(self):
+        html = self.render('````markdown\n```clab pin="right"\n' + SOURCE + '```\n\n<!-- /clab -->\n````')
+        self.assertNotIn('<clab-pinned', html)
+        self.assertIn('/clab', html)
+
     def test_documented_fences_are_not_executed(self):
         html = self.render('````markdown\n```clab\n' + SOURCE + '```\n````')
         self.assertNotIn('<clab-topology ', html)

@@ -64,6 +64,10 @@ Add the annotations file saved by the app to keep your layout. Without it, the v
 
 The title still names the diagram for assistive technology. Bring back individual controls with options such as `toolbar="true"` or `controls="true"`; see [customization recipes](customize.md). In plain HTML, add the boolean `borderless` attribute to `<clab-topology>`. Without JavaScript, the source remains readable; a viewer error also reveals the YAML.
 
+## Keep it beside the text
+
+`pin="right"` keeps the diagram in view while the reader scrolls through the text after the fence, and highlights the nodes each paragraph names. See [pinned diagrams](pinned.md).
+
 ## What readers can do
 
 - **Topology, YAML, or both.** Keyboard accessible tabs with arrow-key navigation.

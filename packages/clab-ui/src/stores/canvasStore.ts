@@ -38,6 +38,16 @@ interface HoveredLink {
 
 export type LinkHoverState = "none" | "hovered" | "dimmed";
 
+/** The nodes that stand out while the rest of the topology fades */
+interface Spotlight {
+  nodes: ReadonlySet<string>;
+  /**
+   * Whether only the links between these nodes stand out, as for the nodes along a path;
+   * otherwise every link of one of them does, as for a single node.
+   */
+  between: boolean;
+}
+
 interface ParallelEdgeInfo {
   /** Index of this edge within its parallel group */
   index: number;
@@ -81,6 +91,11 @@ interface CanvasState {
   hoveredLink: HoveredLink | null;
   /** Whether hovering a link highlights it; embedders of the viewer opt in. */
   linkHoverHighlight: boolean;
+  /**
+   * Nodes a page put the spotlight on, as the viewer does for the nodes its text is about:
+   * they and their links stand out, the rest of the topology fades.
+   */
+  spotlight: Spotlight | null;
 }
 
 interface CanvasActions {
@@ -202,7 +217,8 @@ const initialState: CanvasState = {
   focusNodeRequest: null,
   nodeFilter: "",
   hoveredLink: null,
-  linkHoverHighlight: true
+  linkHoverHighlight: true,
+  spotlight: null
 };
 
 // ============================================================================
@@ -298,20 +314,31 @@ export const useNodeRenderConfig = () => useCanvasStore((state) => state.nodeRen
 /** Get annotation handlers */
 export const useAnnotationHandlers = () => useCanvasStore((state) => state.annotationHandlers);
 
-/** Whether this link is the hovered one, fades behind another hovered link, or neither */
-export const useLinkHoverState = (edgeId: string): LinkHoverState =>
+/**
+ * Whether this link is the hovered one, fades behind another hovered link, or neither. Without
+ * a hovered link, the links of the nodes in the spotlight stand out the same way.
+ */
+export const useLinkHoverState = (edgeId: string, source: string, target: string): LinkHoverState =>
   useCanvasStore((state) => {
-    if (state.hoveredLink === null) return "none";
-    return state.hoveredLink.id === edgeId ? "hovered" : "dimmed";
+    if (state.hoveredLink !== null) return state.hoveredLink.id === edgeId ? "hovered" : "dimmed";
+    if (state.spotlight === null) return "none";
+    const { nodes, between } = state.spotlight;
+    const ends = Number(nodes.has(source)) + Number(nodes.has(target));
+    return (between ? ends === 2 : ends > 0) ? "hovered" : "dimmed";
   });
 
-/** Whether this node is an end of the hovered link */
+/** Whether this node is an end of the hovered link, or in the spotlight */
 export const useIsHoveredLinkEnd = (nodeId: string): boolean =>
   useCanvasStore(
     (state) =>
-      state.hoveredLink !== null &&
-      (state.hoveredLink.source === nodeId || state.hoveredLink.target === nodeId)
+      (state.hoveredLink !== null &&
+        (state.hoveredLink.source === nodeId || state.hoveredLink.target === nodeId)) ||
+      state.spotlight?.nodes.has(nodeId) === true
   );
+
+/** Whether this node fades behind the nodes in the spotlight */
+export const useIsOutsideSpotlight = (nodeId: string): boolean =>
+  useCanvasStore((state) => state.spotlight !== null && !state.spotlight.nodes.has(nodeId));
 
 /** Get a node's box look, with the node editor's unapplied preview on top */
 export function useNodeBoxAppearance(
