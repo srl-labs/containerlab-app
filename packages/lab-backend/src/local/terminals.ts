@@ -25,6 +25,14 @@ const CLEANUP_INTERVAL_MS = 60 * 1000;
 const SCROLLBACK_BYTES = 256 * 1024;
 const DEFAULT_TELNET_PORT = 5000;
 const SSH_USERNAME_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_-]{0,31}$/;
+/** Cisco vIOS offers only SHA-1 key exchange, which ssh2 leaves out of its defaults. */
+const VIOS_SSH_ALGORITHMS: ConnectConfig["algorithms"] = {
+  kex: {
+    append: ["diffie-hellman-group14-sha1", "diffie-hellman-group-exchange-sha1"],
+    prepend: [],
+    remove: []
+  }
+};
 
 function kindDefault(defaults: Readonly<Record<string, string>>, kind: string): string | undefined {
   const key = kind.trim();
@@ -514,6 +522,7 @@ async function startSsh(session: Session, endpoint: SshEndpoint, events: Process
   const config: ConnectConfig = {
     ...("sock" in endpoint ? { sock: endpoint.sock } : { host, port: endpoint.port }),
     username,
+    ...(session.target.kind === "cisco_vios" ? { algorithms: VIOS_SSH_ALGORITHMS } : {}),
     readyTimeout: 60_000,
     keepaliveInterval: 30_000,
     keepaliveCountMax: 3,

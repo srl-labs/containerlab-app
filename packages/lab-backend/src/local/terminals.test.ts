@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
+import type { AddressInfo } from "node:net";
 import { Duplex } from "node:stream";
 import test from "node:test";
 
 import type Docker from "dockerode";
+import ssh2 from "ssh2";
 
 import type { TerminalServerMessage, TerminalStream } from "../contract/backend.ts";
 import { dockerTerminalAccess, LocalTerminals, Scrollback } from "./terminals.ts";
@@ -136,6 +139,49 @@ test("an explicit close ends the session", async () => {
   assert.equal(messages.at(-1)?.type, "exit");
   assert.throws(() => terminals.get(sessionId), /not found/);
   terminals.dispose();
+});
+
+/** The first terminal output of an SSH login to a server that offers only SHA-1 key exchange, as Cisco vIOS does. */
+async function sshToSha1Server(kind: string): Promise<string> {
+  const { privateKey } = generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: "pkcs1", format: "pem" },
+    publicKeyEncoding: { type: "pkcs1", format: "pem" }
+  });
+  const server = new ssh2.Server(
+    { hostKeys: [privateKey], algorithms: { kex: ["diffie-hellman-group14-sha1"] } },
+    (connection) => {
+      connection.on("error", () => {});
+      connection.on("authentication", (context) => context.reject(["password"]));
+    }
+  );
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  const terminals = new LocalTerminals(
+    {
+      ...dockerTerminalAccess(echoDocker().docker),
+      sshEndpoint: async () => ({ host: "127.0.0.1", port })
+    },
+    "alice"
+  );
+  const { sessionId } = terminals.create({ ...target, kind }, { protocol: "ssh", cols: 80, rows: 24 });
+  const stream = await terminals.attach(sessionId);
+  const output = await new Promise<string>((resolve) => {
+    stream.onMessage((message) => {
+      if (message.type === "output") resolve(Buffer.from(message.data, "base64").toString());
+    });
+  });
+  terminals.dispose();
+  server.close();
+  return output;
+}
+
+test("SSH to a cisco_vios node accepts SHA-1 key exchange", async () => {
+  assert.match(await sshToSha1Server("cisco_vios"), /password: $/);
+});
+
+test("SSH to other node kinds keeps the default key exchange", async () => {
+  assert.match(await sshToSha1Server("linux"), /no matching key exchange algorithm/);
 });
 
 test("the scrollback keeps the newest output from the start of a line", () => {
